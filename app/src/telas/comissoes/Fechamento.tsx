@@ -51,6 +51,7 @@ export function Fechamento({ aberto, aoVoltar, aoMudar }: { aberto: boolean; aoV
   const [desfazer, setDesfazer] = useState<Registrado | null>(null);
   const [erro, setErro] = useState<unknown>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [verAntes, setVerAntes] = useState(false);
 
   const carregar = async (p?: { de: string; ate: string }) => {
     setErro(null);
@@ -242,14 +243,16 @@ export function Fechamento({ aberto, aoVoltar, aoMudar }: { aberto: boolean; aoV
         ))
       )}
       {aReceberAntes.length > 0 && (
-        <details>
+        <details open={verAntes} onToggle={(e) => setVerAntes(e.currentTarget.open)}>
           <summary className="comissoes-grupo">A receber de meses anteriores ({aReceberAntes.length})</summary>
           {tabela(aReceberAntes, "A receber de meses anteriores")}
         </details>
       )}
       {todas.length > 0 && (
         <div className="comissoes-linha-acoes">
-          <Button variant="soft" size="sm" onClick={() => setMarcadas(new Set([...marcadas, ...grupos.flatMap(([, l]) => l.map((c) => c.id))]))}>Marcar todas</Button>
+          {/* Como o antigo: marca todas as que estão à vista (as a receber antigas só com a lista aberta). */}
+          <Button variant="soft" size="sm"
+            onClick={() => setMarcadas(new Set([...marcadas, ...[...grupos.flatMap(([, l]) => l), ...(verAntes ? aReceberAntes : [])].map((c) => c.id)]))}>Marcar todas</Button>
           <Button variant="soft" size="sm" disabled={!marcadas.size} onClick={() => setMarcadas(new Set())}>Desmarcar todas</Button>
           <Button variant="soft" size="sm" disabled={!marcadas.size} onClick={pdfMarcadas}>Gerar PDF</Button>
           <Button variant="soft" size="sm" disabled={!marcadas.size} onClick={() => copiarTabela([...marcadas])}>Copiar tabela</Button>

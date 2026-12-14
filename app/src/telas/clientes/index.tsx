@@ -230,12 +230,12 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
     await carregar();
     atualizarInicio();
     avisar(r.resumo, {
-      // Desfazer manda para a Lixeira o que acabou de entrar (nada é apagado de vez).
+      // Apaga de vez o que acabou de entrar e ninguém mexeu: na Lixeira os códigos ficariam ocupados.
       desfazer: async () => {
-        if (r.clientes.length) await excluirParaLixeira("clientes", r.clientes);
-        if (r.representantes.length) await excluirParaLixeira("representantes", r.representantes);
+        const ficou = await cl<string>("desfazer_importacao", { importacao: r });
         await carregar();
         atualizarInicio();
+        if (ficou) avisar(ficou);
       },
       acoes: r.representantes.length ? [{ rotulo: "Ver representantes", aoClicar: () => { setAba("representantes"); setIncompletos(true); } }] : undefined,
     });

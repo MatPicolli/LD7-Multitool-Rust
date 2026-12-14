@@ -14,6 +14,8 @@ export interface Resultado {
   clientes: number[];
   representantes: number[];
   resumo: string;
+  /** Volta inteiro no 'Desfazer' para o Rust saber se alguém mexeu nos importados. */
+  retratos: string[];
 }
 
 const COLUNAS = "código, razão social, nome fantasia, CPF/CNPJ, IE, endereço, CEP, UF, cidade, bairro, e-mail 1, e-mail 2, telefone 1, telefone 2 (vira Celular), contato, e-mail do contato, telefone do contato, representante";

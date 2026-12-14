@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { Alert, Button } from "../../relevo";
 import {
-  CampoCaixa, CampoData, CampoDinheiro, CampoSelecao, CampoTexto, Dialogo, Formulario, MensagemErro,
+  CampoCaixa, CampoData, CampoDinheiro, CampoSelecao, CampoTexto, Confirmar, Dialogo, Formulario, MensagemErro,
   abrirArquivo, chamar, erroDe, escolherArquivos, focarPrimeiroErro, plural,
 } from "../../comum";
 import { SITUACOES, mesSugerido, type Conta, type Lido } from "./tipos";
@@ -35,12 +35,17 @@ export function FormConta({ inicial, nomeItem, aoVoltar, aoSalvo }: {
   const [repetida, setRepetida] = useState<string | null>(null);
   const [pedirZero, setPedirZero] = useState(false);
   const [arrastando, setArrastando] = useState(false);
+  const [descartar, setDescartar] = useState(false);
   const corpo = useRef<HTMLDivElement>(null);
   const mudar = (m: Partial<Conta>) => setC((x) => ({ ...x, ...m }));
 
   const competencia = mesTocado ? c.competencia : venc ? mesSugerido(venc) : c.competencia;
   const [anoSel, mesSel] = competencia ? competencia.split("-") : ["", ""];
   const anoAtual = new Date().getFullYear();
+  // Spec 4.2: Esc e 'Voltar' só perguntam se algo mudou de fato.
+  const retrato = JSON.stringify({ ...c, vencimento: venc, valor, competencia });
+  const [base] = useState(retrato);
+  const voltar = () => (retrato !== base ? setDescartar(true) : aoVoltar());
   const anos = [...new Set([anoAtual - 3, anoAtual - 2, anoAtual - 1, anoAtual, anoAtual + 1, ...(anoSel ? [+anoSel] : [])])].sort();
 
   const aplicar = (l: Lido, origem: string) => {
@@ -165,7 +170,7 @@ export function FormConta({ inicial, nomeItem, aoVoltar, aoSalvo }: {
 
   return (
     <>
-      <Dialogo aberto largo titulo={titulo} aoVoltar={aoVoltar}
+      <Dialogo aberto largo titulo={titulo} aoVoltar={voltar}
         acoes={<Button variant="primary" size="sm" disabled={salvando} aria-keyshortcuts="Control+S F8" title="Ctrl+S ou F8" onClick={() => salvar()}>Salvar</Button>}>
         <div ref={corpo} className="desp-form">
           <div className={"desp-soltar" + (arrastando ? " is-arrastando" : "")}>
@@ -192,7 +197,7 @@ export function FormConta({ inicial, nomeItem, aoVoltar, aoSalvo }: {
               </div>
             </Alert>
           )}
-          <Formulario rotulo={titulo} aoSalvar={() => salvar()} aoVoltar={aoVoltar}>
+          <Formulario rotulo={titulo} aoSalvar={() => salvar()} aoVoltar={voltar}>
             <CampoData rotulo="Vencimento" obrigatorio valor={venc ?? ""} erro={erros.vencimento}
               dica={dicaLido("vencimento") ?? (novo && venc === inicial.vencimento ? "Sugerido pelo dia do item. Confira." : undefined)}
               aoMudar={(v) => { setVenc(v); setErros((e) => ({ ...e, vencimento: "" })); }}
@@ -228,6 +233,10 @@ export function FormConta({ inicial, nomeItem, aoVoltar, aoSalvo }: {
         acoes={<Button variant="soft" size="sm" onClick={gravar}>Lançar de novo</Button>}>
         <p>Já existe uma conta de {nomeItem} com o mesmo código de barras.</p>
       </Dialogo>
+      <Confirmar aberto={descartar} titulo={novo ? "Descartar o que foi digitado?" : "Descartar as alterações desta conta?"} perigo="Descartar alterações"
+        aoConfirmar={() => { setDescartar(false); aoVoltar(); }} aoVoltar={() => setDescartar(false)}>
+        <p>O que você digitou ainda não foi salvo e vai se perder.</p>
+      </Confirmar>
     </>
   );
 }

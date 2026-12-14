@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, RadioGroup } from "../../relevo";
 import {
   BarraAcoes, Cabecalho, CampoData, CampoSelecao, Confirmar, Dialogo, EstadoVazio, Menu, MensagemErro, Pesquisa, Realce, Situacao, Tabela,
@@ -44,6 +44,10 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
   const [desfazerQuem, setDesfazerQuem] = useState("cliente");
   const [dataPaga, setDataPaga] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  // P7: trocar de linha ou fechar o painel com correção não salva pergunta antes.
+  const sujo = useRef(false);
+  const [pendente, setPendente] = useState<(() => void) | null>(null);
+  const guardar = (f: () => void) => (sujo.current ? setPendente(() => f) : f());
 
   const carregar = useCallback(async () => {
     try {
@@ -215,8 +219,11 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
   // Parcelas recém-criadas: limpa filtros que as esconderiam e as seleciona.
   const mostrarNovas = (ids: number[]) => {
     limparFiltros();
-    setSel(new Set(ids));
-    setEditando(false);
+    // Com correção não salva no painel, ela fica: as novas só aparecem na lista.
+    if (!sujo.current) {
+      setSel(new Set(ids));
+      setEditando(false);
+    }
     depois();
   };
 
@@ -333,6 +340,11 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
         </Confirmar>
       )}
 
+      <Confirmar aberto={!!pendente} titulo="Descartar as alterações desta parcela?" perigo="Descartar alterações" aoVoltar={() => setPendente(null)}
+        aoConfirmar={() => { sujo.current = false; const f = pendente; setPendente(null); f?.(); }}>
+        <p>O que você digitou ainda não foi salvo e vai se perder.</p>
+      </Confirmar>
+
       <Dialogo aberto={janela === "atalhos"} titulo="Atalhos de Comissões" aoVoltar={() => setJanela("")}>
         <dl className="comissoes-atalhos">
           {ATALHOS.map(([t, o]) => <div key={t} style={{ display: "contents" }}><dt>{t}</dt><dd>{o}</dd></div>)}
@@ -415,18 +427,19 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
           linhas={visiveis}
           chave={(p) => p.id}
           selecionadas={sel}
-          aoSelecionar={(s) => { setSel(s); setEditando(false); }}
+          aoSelecionar={(s) => guardar(() => { setSel(s); setEditando(false); })}
           multipla
           nomeLinha={(p) => `parcela ${rotuloParcela(p.parcela)} de ${p.cliente}`}
-          aoAtivar={(p) => { if (!sel.has(p.id) || !podeEditar) setSel(new Set([p.id])); setEditando(true); }}
+          aoAtivar={(p) => (!sel.has(p.id) || !podeEditar ? guardar(() => { setSel(new Set([p.id])); setEditando(true); }) : setEditando(true))}
           aoMenu={(_, pos) => setMenu(pos)}
           aoExcluir={() => pedirExclusao()}
           destaque={(p) => (naSituacao(p, "vencidas", hoje) ? "perigo" : undefined)}
           vazio={<EstadoVazio caso="filtro" titulo={vazioFiltro} acoes={<Button variant="soft" size="sm" onClick={limparFiltros}>Limpar filtros</Button>} />}
         />
         {alvo && (
-          <Painel parcela={alvo} mesma={mesma} editando={editando} aplicarTodas={mesmaVendaSelecionada} setEditando={setEditando}
-            aoFechar={() => { setSel(new Set()); setEditando(false); }} aoSalvo={() => { avisar("Parcela salva."); depois(); }}
+          <Painel parcela={alvo} mesma={mesma} editando={editando} aplicarTodas={mesmaVendaSelecionada}
+            setEditando={(v) => (v ? setEditando(true) : guardar(() => setEditando(false)))} aoSujo={(v) => { sujo.current = v; }}
+            aoFechar={() => guardar(() => { setSel(new Set()); setEditando(false); })} aoSalvo={() => { avisar("Parcela salva."); depois(); }}
             aoExcluirVenda={(l, sugestao) => pedirExclusao(l, sugestao)} />
         )}
       </div>

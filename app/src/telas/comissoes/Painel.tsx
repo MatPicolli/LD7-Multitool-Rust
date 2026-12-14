@@ -21,29 +21,48 @@ const paraEdicao = (p: Parcela): Edicao => ({
 });
 
 /** Painel da parcela (spec 6.4, Corrigir parcela): dados, 'Editar' e 'Excluir venda inteira'. */
-export function Painel({ parcela, mesma, editando, aplicarTodas, setEditando, aoFechar, aoSalvo, aoExcluirVenda }: {
+export function Painel({ parcela, mesma, editando, aplicarTodas, setEditando, aoSujo, aoFechar, aoSalvo, aoExcluirVenda }: {
   parcela: Parcela;
   mesma: MesmaVenda | null;
   editando: boolean;
   /** Começa marcado quando 'Editar' veio de várias parcelas da mesma venda. */
   aplicarTodas: boolean;
   setEditando: (v: boolean) => void;
+  /** Avisa a tela se há correção não salva (ela pergunta antes de trocar de linha ou fechar). */
+  aoSujo: (sujo: boolean) => void;
   aoFechar: () => void;
   aoSalvo: () => void;
   aoExcluirVenda: (l: Parcela[], sugestao: boolean) => void;
 }) {
   const [e, setE] = useState<Edicao>(paraEdicao(parcela));
+  const [inicio, setInicio] = useState<Edicao>(e);
   const [aplicar, setAplicar] = useState(aplicarTodas);
   const [erros, setErros] = useState<Record<string, string>>({});
   const [erro, setErro] = useState<unknown>(null);
   const [salvando, setSalvando] = useState(false);
 
+  // Pela id: a lista é relida ao voltar para a tela e isso não pode apagar a correção em andamento.
   useEffect(() => {
-    setE(paraEdicao(parcela));
+    const x = paraEdicao(parcela);
+    setE(x);
+    setInicio(x);
     setAplicar(aplicarTodas);
     setErros({});
     setErro(null);
-  }, [parcela, editando, aplicarTodas]);
+  }, [parcela.id, editando, aplicarTodas]);
+  // A parcela mudou por fora (Marcar recebida, Desfazer...): o que a pessoa não mexeu acompanha, para salvar
+  // não devolver o valor antigo; o que ela digitou fica.
+  const atual = JSON.stringify(paraEdicao(parcela));
+  useEffect(() => {
+    const x: Edicao = JSON.parse(atual);
+    const k = Object.keys(x) as (keyof Edicao)[];
+    setE((a) => Object.fromEntries(k.map((c) => [c, a[c] === inicio[c] ? x[c] : a[c]])) as Edicao);
+    setInicio(x);
+  }, [atual]);
+
+  const sujo = editando && (aplicar !== aplicarTodas || JSON.stringify(e) !== JSON.stringify(inicio));
+  useEffect(() => aoSujo(sujo), [sujo]);
+  useEffect(() => () => aoSujo(false), []);
 
   const outras = mesma && mesma.parcelas.length > 1 ? mesma.parcelas : [];
   const s = situacao(parcela);
@@ -65,6 +84,7 @@ export function Painel({ parcela, mesma, editando, aplicarTodas, setEditando, ao
     try {
       const aplicarIds = aplicar ? outras.map((p) => p.id) : [];
       await chamar("comissoes", "salvar_parcela", { parcela: { ...e, id: parcela.id, percentual: pctLido, aplicar: aplicarIds } });
+      aoSujo(false);
       setEditando(false);
       aoSalvo();
     } catch (z) {
