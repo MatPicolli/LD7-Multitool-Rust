@@ -57,7 +57,8 @@ export default function FormBoleto({ inicial, ativo, abrir, aoSalvo, aoVoltar, a
       const r = await boletos<{ caminho: string | null; pasta_configurada: boolean; pasta_existe: boolean }>("procurar_nota", { numero });
       if (!r.pasta_configurada || !r.pasta_existe) return setNota({ estado: "sem-pasta" });
       if (r.caminho) {
-        setB((x) => (trocarLigada || !x.caminho_nfe ? { ...x, caminho_nfe: r.caminho!, nfe_manual: false } : x));
+        // Nota tirada à mão ('Tirar') também é escolha: só volta se a pessoa mudar o número ou pedir 'Procurar de novo'.
+        setB((x) => (trocarLigada || (!x.caminho_nfe && !x.nfe_manual) ? { ...x, caminho_nfe: r.caminho!, nfe_manual: false } : x));
         setNota({ estado: "achada", numero });
       } else {
         // A escolha manual nunca é trocada pela busca.

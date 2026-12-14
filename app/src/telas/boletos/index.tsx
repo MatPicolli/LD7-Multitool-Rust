@@ -264,7 +264,9 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
         <span className="boletos-situacao">
           <Situacao tom={l.tom}>{l.situacao}</Situacao>
           {l.alerta && (
-            <button type="button" className="boletos-link" aria-label={`Enviar boleto de ${l.nome}`} onClick={(e) => { e.stopPropagation(); setEnvio(l); }}>Enviar</button>
+            // Enter e Espaço ficam com o botão: a tabela os usaria para editar e marcar a linha.
+            <button type="button" className="boletos-link" aria-label={`Enviar boleto de ${l.nome}`} onKeyDown={(e) => e.stopPropagation()}
+              onClick={(e) => { e.stopPropagation(); setEnvio(l); }}>Enviar</button>
           )}
         </span>
       ),
@@ -388,7 +390,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
 
       {menu && <Menu acoes={[...acoesLinha, ...mais]} posicao={menu} aoFechar={() => setMenu(null)} />}
       {envio && (
-        <Enviar boleto={envio} abrir={abrir} aoFechar={() => setEnvio(null)}
+        <Enviar boleto={envio} abrir={abrir} aoFechar={() => { setEnvio(null); recarregar(); }}
           aoEnviado={(para) => { avisar(`Boleto de ${envio.nome} enviado para ${juntar(para)}.`); setEnvio(null); recarregar(); atualizarInicio(); }} />
       )}
       <Confirmar
@@ -397,10 +399,12 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
           ? `Excluir o boleto de ${confirmar.alvos[0].nome}, ${reais(confirmar.alvos[0].valor)}, vencimento ${isoParaBr(confirmar.alvos[0].validade)}?`
           : `Excluir ${plural(confirmar?.alvos.length ?? 0, "boleto", "boletos")}?`}
         perigo={confirmar?.alvos.length === 1 ? "Excluir boleto" : `Excluir ${plural(confirmar?.alvos.length ?? 0, "boleto", "boletos")}`}
-        alternativa={{ rotulo: "Cancelar boleto", aoClicar: () => setConfirmar((c) => c && { tipo: "cancelar", alvos: c.alvos.filter((b) => b.estado !== 2) }) }}
+        alternativa={confirmar?.alvos.some((b) => b.estado !== 2)
+          ? { rotulo: "Cancelar boleto", aoClicar: () => setConfirmar((c) => c && { tipo: "cancelar", alvos: c.alvos.filter((b) => b.estado !== 2) }) }
+          : undefined}
         aoConfirmar={() => confirmar && excluir(confirmar.alvos)} aoVoltar={() => setConfirmar(null)}>
         <p>{confirmar?.alvos.length === 1 ? "Ele vai para a Lixeira e pode ser restaurado" : "Eles vão para a Lixeira e podem ser restaurados"} por 30 dias. O PDF continua na pasta.</p>
-        <p>Se só não vai mais ser cobrado, use Cancelar boleto.</p>
+        {confirmar?.alvos.some((b) => b.estado !== 2) && <p>Se só não vai mais ser cobrado, use Cancelar boleto.</p>}
         {foraDaVista > 0 && <p>{foraDaVista === 1 ? "1 deles não aparece" : `${foraDaVista} deles não aparecem`} no filtro atual.</p>}
       </Confirmar>
       <Confirmar

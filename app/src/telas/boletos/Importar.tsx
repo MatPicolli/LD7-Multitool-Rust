@@ -101,7 +101,15 @@ export default function Importar({ ativo, reimportar, iniciais, aoVoltar, aoImpo
     setGravando(true);
     setErro(null);
     try {
-      const candidatos = marcados.map(({ marcado: _m, valorTexto, vencTexto, ...c }) => ({ ...c, valor: lerDinheiro(valorTexto) ?? "", validade: brParaIso(vencTexto) ?? "" }));
+      const candidatos = marcados.map(({ marcado: _m, valorTexto, vencTexto, ...c }) => {
+        const valor = lerDinheiro(valorTexto) ?? "";
+        const validade = brParaIso(vencTexto) ?? "";
+        // Campo apagado na conferência volta a ser 'não lido': senão entraria vencendo hoje sem aviso (regra 11).
+        const nl = new Set(c.nao_lidos.split(",").filter(Boolean));
+        if (!valor) nl.add("valor");
+        if (!validade) nl.add("vencimento");
+        return { ...c, valor, validade, nao_lidos: [...nl].join(",") };
+      });
       const r = await boletos<Resultado>("importar", { candidatos });
       aoImportado(r, marcados.length);
     } catch (e) {

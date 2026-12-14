@@ -45,11 +45,13 @@ export default function Enviar({ boleto, abrir, aoFechar, aoEnviado }: {
   const idSugestoes = useId();
   const campoPara = useRef<HTMLDivElement>(null);
 
-  async function carregar() {
+  /** `inicio` false: só os anexos mudaram; o 'Para' e a mensagem que a pessoa mexeu ficam. */
+  async function carregar(inicio = true) {
     setErroCarregar(null);
     try {
       const r = await boletos<Preparo>("preparar_envio", { id: boleto.id });
       setP(r);
+      if (!inicio) return setAnexarNota(!!r.nota);
       setAssunto(r.assunto);
       setCorpo(r.corpo);
       setAnexarNota(!!r.nota);
@@ -133,7 +135,7 @@ export default function Enviar({ boleto, abrir, aoFechar, aoEnviado }: {
       )}>
       <div onKeyDown={(e) => { if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); if (!motivo && !enviando) enviar(false); } }}>
         <p className="boletos-envio-resumo">{boleto.nome} · {reais(boleto.valor)} · vence {isoParaBr(boleto.validade)}</p>
-        {erroCarregar !== null && <MensagemErro erro={erroCarregar} acoes={<Button variant="soft" size="sm" onClick={carregar}>Tentar de novo</Button>} />}
+        {erroCarregar !== null && <MensagemErro erro={erroCarregar} acoes={<Button variant="soft" size="sm" onClick={() => carregar()}>Tentar de novo</Button>} />}
         {p && !p.conta_configurada && (
           <Alert tone="warning" title="O e-mail de envio ainda não foi configurado.">
             <Button variant="soft" size="sm" onClick={() => { aoFechar(); abrir("ajustes", "enviar-notas"); }}>Configurar envio</Button>
@@ -208,7 +210,7 @@ export default function Enviar({ boleto, abrir, aoFechar, aoEnviado }: {
                   <div className="boletos-anexo-botoes">
                     <Button variant="soft" size="sm" onClick={async () => {
                       const [c] = await escolherArquivos("PDF do boleto", [{ nome: "PDF", extensoes: ["pdf"] }]);
-                      if (c) { await boletos("trocar_pdf", { id: boleto.id, caminho: c }).catch(setErro); carregar(); }
+                      if (c) { await boletos("trocar_pdf", { id: boleto.id, caminho: c }).catch(setErro); carregar(false); }
                     }}>Escolher PDF</Button>
                   </div>
                 </div>
@@ -221,7 +223,7 @@ export default function Enviar({ boleto, abrir, aoFechar, aoEnviado }: {
                   <div className="boletos-anexo-botoes">
                     <Button variant="soft" size="sm" onClick={async () => {
                       const [c] = await escolherArquivos("Nota fiscal (PDF)", [{ nome: "PDF", extensoes: ["pdf"] }]);
-                      if (c) { await boletos("trocar_nota", { id: boleto.id, caminho: c }).catch(setErro); carregar(); }
+                      if (c) { await boletos("trocar_nota", { id: boleto.id, caminho: c }).catch(setErro); carregar(false); }
                     }}>Escolher nota</Button>
                   </div>
                 </div>

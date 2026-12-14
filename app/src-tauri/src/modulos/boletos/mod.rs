@@ -96,14 +96,23 @@ pub fn buscar(con: &Connection, id: i64) -> Result<Boleto, String> {
 
 // ——— Situação (regras 4 e 5) ———
 
+/// Vencimento de verdade. O que a leitura do PDF não achou foi gravado como o dia da importação
+/// (regra 11) e não é prazo: não conta como vencido nem vencendo (B-5), só como 'Precisa conferir'.
+fn prazo(b: &Boleto) -> Option<NaiveDate> {
+    if b.nao_lidos.contains("vencimento") { None } else { datas::ler_iso(&b.validade) }
+}
+
+/// Mesma regra de `prazo` para as consultas do Início.
+const COM_PRAZO: &str = "instr(nao_lidos, 'vencimento') = 0";
+
 /// Regra 4: só Aberto vence; protestado vencido continua 'Protestado' (Q-B2).
 pub fn vencido(b: &Boleto, hoje: NaiveDate) -> bool {
-    b.estado == 0 && datas::ler_iso(&b.validade).is_some_and(|v| v < hoje)
+    b.estado == 0 && prazo(b).is_some_and(|v| v < hoje)
 }
 
 /// Regra 5: Aberto e vencimento até hoje + 2 dias, vencidos incluídos.
 pub fn alerta(b: &Boleto, hoje: NaiveDate) -> bool {
-    b.estado == 0 && datas::ler_iso(&b.validade).is_some_and(|v| v <= hoje + Duration::days(AVISO_DIAS))
+    b.estado == 0 && prazo(b).is_some_and(|v| v <= hoje + Duration::days(AVISO_DIAS))
 }
 
 /// Palavra da coluna Situação (spec 5.8) e o tom do ícone.
@@ -404,14 +413,14 @@ pub fn pendencias(con: &Connection, hoje: NaiveDate) -> Result<Vec<Pendencia>, S
         }
         Ok(())
     };
-    checar("SELECT valor FROM boletos WHERE excluido_em = '' AND estado = 0 AND validade < ?1", &[&h], "Ver boletos", "vencidos",
+    checar(&format!("SELECT valor FROM boletos WHERE excluido_em = '' AND estado = 0 AND {COM_PRAZO} AND validade < ?1"), &[&h], "Ver boletos", "vencidos",
         &|n| format!("{} vencido{}", plural(n, "boleto", "boletos"), if n == 1 { "" } else { "s" }), true)?;
     let dia = (hoje + Duration::days(AVISO_DIAS)).format("%d/%m").to_string();
-    checar("SELECT valor FROM boletos WHERE excluido_em = '' AND estado = 0 AND validade BETWEEN ?1 AND ?2", &[&h, &ate], "Ver boletos", "vencendo",
+    checar(&format!("SELECT valor FROM boletos WHERE excluido_em = '' AND estado = 0 AND {COM_PRAZO} AND validade BETWEEN ?1 AND ?2"), &[&h, &ate], "Ver boletos", "vencendo",
         &|n| format!("{} até {dia}", plural(n, "vence", "vencem")), true)?;
     checar("SELECT valor FROM boletos WHERE excluido_em = '' AND estado = 3", &[], "Ver boletos", "protestados",
         &|n| plural(n, "boleto protestado", "boletos protestados"), true)?;
-    checar("SELECT valor FROM boletos WHERE excluido_em = '' AND estado = 0 AND validade BETWEEN ?1 AND ?2 AND enviado_em = ''", &[&h, &ate],
+    checar(&format!("SELECT valor FROM boletos WHERE excluido_em = '' AND estado = 0 AND {COM_PRAZO} AND validade BETWEEN ?1 AND ?2 AND enviado_em = ''"), &[&h, &ate],
         "Ver boletos", "nao-enviados", &|n| format!("{} ainda não {}", plural(n, "boleto vencendo", "boletos vencendo"), if n == 1 { "enviado" } else { "enviados" }), false)?;
     // Cancelados ficam de fora: não serão cobrados.
     let conferir = consultar(con, "excluido_em = '' AND estado <> 2", [])?.iter().filter(|b| precisa_conferir(b)).count() as i64;
@@ -558,7 +567,8 @@ pub(crate) mod testes {
                 ('E', '300', '2026-01-01', 3, 'C:\\x.pdf'), ('F', '999', '2026-01-01', 1, ''),
                 ('H', '1', '2027-06-01', 0, 'C:\\pasta-que-nao-existe-ld7\\boleto-h.pdf');
              UPDATE boletos SET enviado_em = '2026-12-09 10:00' WHERE nome = 'C';
-             INSERT INTO boletos (nome, valor, validade, estado, excluido_em) VALUES ('G', '7', '2026-12-01', 0, '2026-12-09 10:00:00.000');",
+             INSERT INTO boletos (nome, valor, validade, estado, excluido_em) VALUES ('G', '7', '2026-12-01', 0, '2026-12-09 10:00:00.000');
+             INSERT INTO boletos (nome, valor, validade, estado, caminho_arquivo, nao_lidos) VALUES ('I', '0', '2026-12-08', 0, 'C:\\x.pdf', 'valor,vencimento');",
         )
         .unwrap();
         let p = pendencias(&con, dia(2026, 12, 9)).unwrap();
@@ -568,7 +578,9 @@ pub(crate) mod testes {
             ("1 vence até 11/12", Some("R$ 10,00"), "aviso", Some("vencendo")),
             ("1 boleto protestado", Some("R$ 300,00"), "aviso", Some("protestados")),
             // O 'C' já foi enviado; nenhum dos PDFs existe. O 'H' está numa pasta fora do ar: não dá para saber, não conta.
-            ("5 boletos a receber sem PDF", None, "aviso", Some("sem-pdf")),
+            // O 'I' não tem vencimento lido: não é vencido, só precisa de conferência.
+            ("1 boleto precisa de conferência", None, "aviso", Some("conferir")),
+            ("6 boletos a receber sem PDF", None, "aviso", Some("sem-pdf")),
         ]);
     }
 
@@ -627,6 +639,9 @@ pub(crate) mod testes {
         assert!(alerta(&boleto("A", "1", "2026-12-01", 0), hoje));
         assert!(alerta(&boleto("A", "1", "2026-12-11", 0), hoje));
         assert!(!alerta(&boleto("A", "1", "2026-12-12", 0), hoje));
+        // B-5: vencimento que a leitura não achou (gravado como o dia da importação) não é prazo.
+        let nao_lido = Boleto { nao_lidos: "vencimento".into(), ..boleto("A", "0", "2026-12-01", 0) };
+        assert!(!vencido(&nao_lido, hoje) && !alerta(&nao_lido, hoje));
     }
 
     #[test]
