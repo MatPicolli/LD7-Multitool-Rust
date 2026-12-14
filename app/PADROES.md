@@ -90,9 +90,10 @@ CPF/CNPJ só dígitos. INSERTs sempre com lista de colunas.
 - Excluir = `lixeira::excluir(con, "boletos", &ids)` (os filhos vão junto com o mesmo carimbo). Na tela,
   use `excluirParaLixeira` + aviso com 'Desfazer' chamando `restaurarDaLixeira`. Nunca `DELETE`.
 - Representante na Lixeira: clientes mostram o nome com '(na Lixeira)'.
-- Exceção única ao "nunca `DELETE`": o 'Desfazer' logo depois de uma importação (Boletos, Comissões e Clientes) apaga
+- Exceção ao "nunca `DELETE`": o 'Desfazer' logo depois de uma importação (Boletos, Comissões e Clientes) apaga
   de vez só as linhas que acabaram de entrar e ninguém mexeu (Boletos: A receber, nunca enviados; Comissões:
   sem `venda_id`; Clientes: linha igual à gravada, e o representante criado só se nenhum cliente que ficou o usa). Na Lixeira elas deixariam a chave de importação ocupada por 30 dias e impediriam importar de novo.
+- Memória interna que a pessoa não vê na tela (ex.: `notas_compra_cnpj`, o que o programa aprendeu ao guardar notas) não passa pela Lixeira: o 'Desfazer' do guardar apaga as linhas daquela nota.
 
 ### Erros
 
