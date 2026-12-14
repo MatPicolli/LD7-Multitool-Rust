@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../relevo";
-import { MensagemErro, chamar, mostrarNaPasta, useAvisos } from "../../comum";
-import type { Foto } from "./tipos";
+import { MensagemErro, chamar, isoParaBr, mostrarNaPasta, useAvisos } from "../../comum";
+import type { DataNaFoto, Foto } from "./tipos";
 
 // Regra 10: zoom de 5% a 1000% em passos de 1,15×, centrado no ponteiro; abre ajustado e centralizado.
 const MIN = 0.05;
@@ -16,7 +16,7 @@ interface Vista {
 }
 
 /** Foto ampliada num painel ao lado da galeria (não modal): o painel 'Nova nota' continua usável. */
-export function Visualizador({ fotos, indice, pagina, proximaPagina, aoTrocar, aoMarcar, aoFechar }: {
+export function Visualizador({ fotos, indice, pagina, proximaPagina, aoTrocar, aoMarcar, aoEscolherData, aoFechar }: {
   fotos: Foto[];
   indice: number;
   /** Posição da foto na nota (0 = página 1) ou -1. */
@@ -25,6 +25,8 @@ export function Visualizador({ fotos, indice, pagina, proximaPagina, aoTrocar, a
   proximaPagina: number;
   aoTrocar: (i: number) => void;
   aoMarcar: (caminho: string) => void;
+  /** Data clicada na foto (ISO): vai para 'Data da nota'. */
+  aoEscolherData: (iso: string) => void;
   aoFechar: () => void;
 }) {
   const { avisarErro } = useAvisos();
@@ -34,16 +36,23 @@ export function Visualizador({ fotos, indice, pagina, proximaPagina, aoTrocar, a
   const [v, setV] = useState<Vista>({ z: 1, x: 0, y: 0, giro: 0 });
   const area = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
-  const arraste = useRef<{ x: number; y: number } | null>(null);
+  // Datas que o OCR achou; null enquanto procura.
+  const [datasFoto, setDatasFoto] = useState<DataNaFoto[] | null>(null);
+  /** Onde o arraste começou e a caixa de data sob o ponteiro (-1 = nenhuma). */
+  const arraste = useRef<{ x: number; y: number; x0: number; y0: number; caixa: number } | null>(null);
 
   useEffect(() => {
     if (!foto) return;
     let vivo = true;
     setUrl(null);
     setErro(null);
+    setDatasFoto(null);
     chamar<string>("notas-compra", "imagem", { caminho: foto.caminho })
       .then((u) => vivo && setUrl(u))
       .catch((e) => vivo && setErro(e));
+    chamar<DataNaFoto[]>("notas-compra", "datas_na_foto", { caminho: foto.caminho })
+      .then((d) => vivo && setDatasFoto(d))
+      .catch(() => vivo && setDatasFoto([]));
     return () => { vivo = false; };
   }, [foto?.caminho]);
 
@@ -96,6 +105,8 @@ export function Visualizador({ fotos, indice, pagina, proximaPagina, aoTrocar, a
   const t = tamanho(v.giro);
   const anterior = () => indice > 0 && aoTrocar(indice - 1);
   const proxima = () => indice < fotos.length - 1 && aoTrocar(indice + 1);
+  // Para os botões: cada data uma vez, a de emissão primeiro (o Rust já ordena assim).
+  const unicas = (datasFoto ?? []).filter((d, i, todas) => todas.findIndex((o) => o.iso === d.iso) === i);
 
   const tecla = (e: React.KeyboardEvent) => {
     const k = e.key;
@@ -134,16 +145,23 @@ export function Visualizador({ fotos, indice, pagina, proximaPagina, aoTrocar, a
         onContextMenu={(e) => { e.preventDefault(); aoFechar(); }}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
-          arraste.current = { x: e.clientX, y: e.clientY };
+          const caixa = (e.target as HTMLElement).closest<HTMLElement>("[data-caixa]");
+          arraste.current = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, caixa: caixa ? Number(caixa.dataset.caixa) : -1 };
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
           const a = arraste.current;
           if (!a) return;
-          arraste.current = { x: e.clientX, y: e.clientY };
+          arraste.current = { ...a, x: e.clientX, y: e.clientY };
           setV((s) => ({ ...s, x: s.x + e.clientX - a.x, y: s.y + e.clientY - a.y }));
         }}
-        onPointerUp={() => { arraste.current = null; }}
+        onPointerUp={(e) => {
+          const a = arraste.current;
+          arraste.current = null;
+          // Só clique parado escolhe a data: começar o arraste numa caixa continua sendo arrasto.
+          const d = a && datasFoto?.[a.caixa];
+          if (d && Math.abs(e.clientX - a.x0) + Math.abs(e.clientY - a.y0) < 5) aoEscolherData(d.iso);
+        }}
       >
         {erro ? (
           <div className="nc-visor-erro">
@@ -156,24 +174,54 @@ export function Visualizador({ fotos, indice, pagina, proximaPagina, aoTrocar, a
             />
           </div>
         ) : url ? (
-          <img
-            ref={img}
-            src={url}
-            alt={`Foto ${foto.nome}`}
-            draggable={false}
-            onLoad={() => ajustar(0)}
-            // A leitura do arquivo dá certo mesmo com a foto estragada; quem descobre é o WebView.
-            onError={() => setErro("Não conseguimos mostrar esta foto. Ela pode estar danificada ou ter sido movida.")}
+          <div
+            className="nc-visor-foto"
             style={{
-              // Gira em volta do centro e põe o canto do retângulo já girado em (x, y).
+              // Gira em volta do centro e põe o canto do retângulo já girado em (x, y). As caixas das datas
+              // vão dentro, em % da foto: acompanham zoom, arrasto e giro sem conta à parte.
               transform: `translate(${v.x + (t.w * v.z) / 2}px, ${v.y + (t.h * v.z) / 2}px) scale(${v.z}) rotate(${v.giro}deg) translate(-50%, -50%)`,
-            }}
-          />
+              "--z": v.z,
+            } as React.CSSProperties}
+          >
+            <img
+              ref={img}
+              src={url}
+              alt={`Foto ${foto.nome}`}
+              draggable={false}
+              onLoad={() => ajustar(0)}
+              // A leitura do arquivo dá certo mesmo com a foto estragada; quem descobre é o WebView.
+              onError={() => setErro("Não conseguimos mostrar esta foto. Ela pode estar danificada ou ter sido movida.")}
+            />
+            {/* Só para o mouse; teclado e leitor de tela usam os botões 'Datas na foto' abaixo. */}
+            {datasFoto?.map((d, i) => (
+              <span
+                key={i}
+                data-caixa={i}
+                aria-hidden="true"
+                className={"nc-visor-data" + (d.emissao ? " is-emissao" : "")}
+                title={`Usar ${isoParaBr(d.iso)} como data da nota${d.emissao ? " (emissão)" : ""}`}
+                style={{ left: `${d.x * 100}%`, top: `${d.y * 100}%`, width: `${d.w * 100}%`, height: `${d.h * 100}%` }}
+              />
+            ))}
+          </div>
         ) : (
           <p className="nc-visor-carregando">Carregando</p>
         )}
       </div>
       <p className="campo-dica">Arraste para mover; role para aproximar. Botão direito ou Esc fecha.</p>
+      {url && !erro && (datasFoto === null ? (
+        <p className="campo-dica" role="status">Procurando datas na foto…</p>
+      ) : unicas.length > 0 && (
+        <div className="nc-visor-datas" role="group" aria-label="Datas na foto">
+          <span>Datas na foto:</span>
+          {unicas.map((d) => (
+            <Button key={d.iso} variant="soft" size="sm" onClick={() => aoEscolherData(d.iso)}
+              aria-label={`Usar ${isoParaBr(d.iso)}${d.emissao ? ", data de emissão," : ""} como data da nota`}>
+              {isoParaBr(d.iso)}{d.emissao ? " (emissão)" : ""}
+            </Button>
+          ))}
+        </div>
+      ))}
     </section>
   );
 }

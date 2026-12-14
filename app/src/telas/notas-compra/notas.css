@@ -61,7 +61,14 @@
 .nc-visor-area { position: relative; height: calc(100vh - 300px); min-height: 260px; overflow: hidden; border-radius: var(--radius-lg); background: var(--night); cursor: grab; touch-action: none; }
 .nc-visor-area:active { cursor: grabbing; }
 .nc-visor-area:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.nc-visor-area img { position: absolute; top: 0; left: 0; max-width: none; transform-origin: 0 0; user-select: none; }
+.nc-visor-foto { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.nc-visor-foto img { display: block; max-width: none; user-select: none; }
+/* Datas achadas na foto: jeito de link. Bordas em px de tela, qualquer que seja o zoom (--z). */
+.nc-visor-data { position: absolute; margin: calc(-3px / var(--z)); padding: calc(3px / var(--z)); box-sizing: content-box; border-radius: calc(4px / var(--z)); border: calc(1px / var(--z)) solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); cursor: pointer; }
+.nc-visor-data:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); border-bottom-width: calc(3px / var(--z)); }
+.nc-visor-data.is-emissao { border-width: calc(2px / var(--z)); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.nc-visor-data.is-emissao:hover { border-bottom-width: calc(4px / var(--z)); background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.nc-visor-datas { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: 14px; }
 .nc-visor-carregando { margin: var(--space-6); color: var(--night-muted); }
 .nc-visor-erro { padding: var(--space-6); background: var(--bg); height: 100%; box-sizing: border-box; }
 

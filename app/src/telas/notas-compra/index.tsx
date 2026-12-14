@@ -295,6 +295,16 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio, ma
                 proximaPagina={marcadas.length + 1}
                 aoTrocar={(i) => setVendo(visiveis[i].caminho)}
                 aoMarcar={(c) => marcar(c)}
+                aoEscolherData={(iso) => {
+                  setData(iso);
+                  avisar(`Data da nota: ${isoParaBr(iso)}.`);
+                  // Leva a pessoa ao campo para conferir (o programa sugere, quem decide é ela).
+                  requestAnimationFrame(() => {
+                    const campo = painel.current?.querySelector<HTMLInputElement>(".campo-data input");
+                    campo?.focus();
+                    campo?.select();
+                  });
+                }}
                 aoFechar={fechaVisor}
               />
             ) : (

@@ -12,7 +12,7 @@ const LADO: u32 = 240;
 
 const COM_DEFEITO: &str = "Com defeito: esta foto não abre.";
 
-fn ler(caminho: &Path) -> Result<Vec<u8>, String> {
+pub fn ler(caminho: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(caminho).map_err(|e| {
         crate::comum::erro::com_detalhes("Não conseguimos mostrar esta foto. Ela pode estar danificada ou ter sido movida.", &e.to_string())
     })
@@ -22,17 +22,21 @@ fn data_url(bytes: &[u8]) -> String {
     format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
+/// A foto com a orientação do celular aplicada (EXIF), como o WebView a mostra, cabendo em `lado` × `lado`.
+pub fn decodificar(bytes: &[u8], lado: u32) -> image::ImageResult<DynamicImage> {
+    let mut dec = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?.into_decoder()?;
+    let orientacao = dec.orientation()?;
+    let mut img = DynamicImage::from_decoder(dec)?;
+    if img.width() > lado || img.height() > lado {
+        img = img.thumbnail(lado, lado);
+    }
+    img.apply_orientation(orientacao);
+    Ok(img)
+}
+
 /// Miniatura JPEG com a orientação do celular aplicada (EXIF), como data URL.
 pub fn miniatura(caminho: &Path) -> Result<String, String> {
-    let bytes = ler(caminho)?;
-    let decodificar = || -> image::ImageResult<DynamicImage> {
-        let mut dec = ImageReader::new(Cursor::new(&bytes)).with_guessed_format()?.into_decoder()?;
-        let orientacao = dec.orientation()?;
-        let mut img = DynamicImage::from_decoder(dec)?.thumbnail(LADO, LADO);
-        img.apply_orientation(orientacao);
-        Ok(img)
-    };
-    let img = decodificar().map_err(|e| format!("{COM_DEFEITO}\n---\n{e}"))?;
+    let img = decodificar(&ler(caminho)?, LADO).map_err(|e| format!("{COM_DEFEITO}\n---\n{e}"))?;
     let mut saida = Vec::new();
     img.to_rgb8().write_to(&mut Cursor::new(&mut saida), image::ImageFormat::Jpeg).map_err(|e| format!("{COM_DEFEITO}\n---\n{e}"))?;
     Ok(data_url(&saida))

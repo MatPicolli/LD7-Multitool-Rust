@@ -4,6 +4,7 @@
 //! Filtros de abertura que a tela entende: `defeito` (só as fotos que não abrem).
 
 mod imagem;
+mod ocr;
 mod separar;
 
 use std::path::{Path, PathBuf};
@@ -209,6 +210,11 @@ pub async fn notas_compra(_app: tauri::AppHandle, acao: String, args: Value) -> 
         "imagem" => {
             let c: String = arg(&args, "caminho")?;
             json(em_segundo_plano(move || imagem::inteira(Path::new(&c))).await?)
+        }
+        // { caminho } → datas que o OCR do Windows achou na foto (ocr.rs). Nunca falha: sem OCR, lista vazia.
+        "datas_na_foto" => {
+            let c: String = arg(&args, "caminho")?;
+            json(em_segundo_plano(move || Ok(ocr::datas_na_foto(Path::new(&c)))).await?)
         }
         // { fornecedor, data } → o que 'Guardar nota' vai fazer, consultando o disco.
         "previa" => {

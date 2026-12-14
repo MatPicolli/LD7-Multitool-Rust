@@ -44,3 +44,14 @@ export interface Guardado {
   destino: string;
   feito: unknown;
 }
+
+/** Data achada na foto pelo OCR do Windows (ocr.rs). Retângulo de 0 a 1 da foto como exibida. */
+export interface DataNaFoto {
+  texto: string;
+  iso: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  emissao: boolean;
+}
