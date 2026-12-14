@@ -3,8 +3,11 @@
 //! Filhos seguem o pai com o MESMO carimbo; restaurar traz só os filhos com esse carimbo
 //! (o que já estava na Lixeira antes continua lá). Depois de 30 dias, a abertura apaga de vez,
 //! e aí valem as cascatas do esquema (e-mails do contato, contas do item, representante → NULL).
+//! Antes de apagar de vez, a abertura guarda uma cópia do banco em `copias/` (sem cópia, não apaga).
 
-use chrono::{Duration, Local, NaiveDateTime};
+use std::path::{Path, PathBuf};
+
+use chrono::{Duration, Local, NaiveDate, NaiveDateTime};
 use rusqlite::Connection;
 use serde::Serialize;
 
@@ -14,6 +17,8 @@ use crate::{
 };
 
 pub const DIAS: i64 = 30;
+/// Cópias guardadas antes da limpeza: uma por dia, ficam as mais recentes.
+const COPIAS: usize = 10;
 const FORMATO: &str = "%Y-%m-%d %H:%M:%S%.3f";
 
 pub struct Tabela {
@@ -155,12 +160,67 @@ pub fn esvaziar(con: &Connection) -> Result<(), String> {
     })
 }
 
-/// O que está há mais de 30 dias na Lixeira é apagado de vez (chamado na abertura, em transação).
+fn limite(agora: NaiveDateTime) -> String {
+    (agora - Duration::days(DIAS)).format(FORMATO).to_string()
+}
+
+/// O que está há mais de 30 dias na Lixeira é apagado de vez (em transação do chamador).
 pub fn expurgar(con: &Connection, agora: NaiveDateTime) -> Result<(), String> {
-    let limite = (agora - Duration::days(DIAS)).format(FORMATO).to_string();
+    let limite = limite(agora);
     for t in TABELAS {
         con.execute(&format!("DELETE FROM {} WHERE excluido_em <> '' AND excluido_em < ?1", t.nome), [&limite])
             .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn pasta_copias() -> PathBuf {
+    db::pasta_dados().join("copias")
+}
+
+/// Na abertura: se algo passou dos 30 dias, guarda antes uma cópia do banco em `pasta` e só
+/// então apaga. Se a cópia falhar, nada é apagado (tenta de novo na próxima abertura).
+pub fn expurgar_com_copia(con: &mut Connection, agora: NaiveDateTime, pasta: &Path) -> Result<(), String> {
+    let limite = limite(agora);
+    let mut vencidos = false;
+    for t in TABELAS {
+        let sql = format!("SELECT EXISTS(SELECT 1 FROM {} WHERE excluido_em <> '' AND excluido_em < ?1)", t.nome);
+        vencidos |= con.query_row(&sql, [&limite], |r| r.get::<_, bool>(0)).map_err(|e| e.to_string())?;
+    }
+    if !vencidos {
+        return Ok(());
+    }
+    guardar_copia(con, pasta, agora.date())?;
+    let tx = con.transaction().map_err(|e| e.to_string())?;
+    expurgar(&tx, agora)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+/// `dados-AAAA-MM-DD.db`, uma por dia (a do dia já guardada não é refeita), ficam as 10 mais recentes.
+/// VACUUM INTO só lê o banco, como qualquer leitor: seguro com o programa antigo usando o arquivo.
+fn guardar_copia(con: &Connection, pasta: &Path, dia: NaiveDate) -> Result<(), String> {
+    let copia = pasta.join(format!("dados-{}.db", dia.format("%Y-%m-%d")));
+    if !copia.exists() {
+        std::fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
+        // Grava com outro nome e renomeia: uma cópia pela metade nunca passa pela cópia do dia.
+        let parcial = copia.with_extension("parcial");
+        let _ = std::fs::remove_file(&parcial);
+        con.execute("VACUUM INTO ?1", [parcial.to_string_lossy()]).map_err(|e| e.to_string())?;
+        std::fs::rename(&parcial, &copia).map_err(|e| e.to_string())?;
+    }
+    // Só os nomes que o programa gera (uma cópia feita à mão, como "dados-... - Copia.db", nunca é apagada);
+    // a data no nome ordena por dia.
+    let mut copias: Vec<PathBuf> = std::fs::read_dir(pasta)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            let dia = p.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("dados-")?.strip_suffix(".db"));
+            dia.is_some_and(|d| d.len() == 10 && NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok())
+        })
+        .collect();
+    copias.sort();
+    for velha in &copias[..copias.len().saturating_sub(COPIAS)] {
+        let _ = std::fs::remove_file(velha);
     }
     Ok(())
 }
@@ -248,6 +308,14 @@ pub async fn lixeira_esvaziar() -> Result<(), String> {
     db::no_banco(esvaziar).await
 }
 
+/// 'Abrir pasta das cópias' (a pasta é criada se ainda não houve cópia).
+#[tauri::command]
+pub fn lixeira_abrir_copias() -> Result<(), String> {
+    let pasta = pasta_copias();
+    std::fs::create_dir_all(&pasta).map_err(|e| crate::comum::erro::com_detalhes("A pasta das cópias não pôde ser criada.", &e.to_string()))?;
+    crate::sistema::abrir_caminho(pasta.display().to_string())
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -301,6 +369,74 @@ mod testes {
         assert_eq!(contar(&con, "SELECT COUNT(*) FROM despesas"), 1);
         assert_eq!(contar(&con, "SELECT COUNT(*) FROM despesas_lancamentos"), 1);
         assert_eq!(contar(&con, "SELECT COUNT(*) FROM clientes WHERE representante_id IS NULL"), 1);
+    }
+
+    fn pasta_temporaria(nome: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("ld7-copias-{nome}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        p
+    }
+
+    #[test]
+    fn limpeza_guarda_copia_antes_de_apagar() {
+        let mut con = banco();
+        excluir(&con, "despesas", &[1]).unwrap();
+        let pasta = pasta_temporaria("vencido");
+        let depois = Local::now().naive_local() + Duration::days(31);
+        expurgar_com_copia(&mut con, depois, &pasta).unwrap();
+        assert_eq!(contar(&con, "SELECT COUNT(*) FROM despesas"), 1);
+        let copia = pasta.join(format!("dados-{}.db", depois.format("%Y-%m-%d")));
+        let guardada = Connection::open(&copia).unwrap();
+        assert_eq!(contar(&guardada, "SELECT COUNT(*) FROM despesas"), 2);
+        drop(guardada);
+        let _ = std::fs::remove_dir_all(&pasta);
+    }
+
+    #[test]
+    fn sem_nada_vencido_nao_copia_nem_apaga() {
+        let mut con = banco();
+        excluir(&con, "despesas", &[1]).unwrap();
+        let pasta = pasta_temporaria("nada");
+        expurgar_com_copia(&mut con, Local::now().naive_local() + Duration::days(29), &pasta).unwrap();
+        assert!(!pasta.exists());
+        assert_eq!(contar(&con, "SELECT COUNT(*) FROM despesas"), 2);
+    }
+
+    #[test]
+    fn copia_que_falha_nao_apaga() {
+        let mut con = banco();
+        excluir(&con, "despesas", &[1]).unwrap();
+        // Um arquivo no lugar da pasta: a cópia não tem onde ser gravada.
+        let pasta = pasta_temporaria("falha");
+        std::fs::write(&pasta, "").unwrap();
+        assert!(expurgar_com_copia(&mut con, Local::now().naive_local() + Duration::days(31), &pasta).is_err());
+        assert_eq!(contar(&con, "SELECT COUNT(*) FROM despesas"), 2);
+        let _ = std::fs::remove_file(&pasta);
+    }
+
+    #[test]
+    fn ficam_as_10_copias_mais_recentes() {
+        let con = banco();
+        let pasta = pasta_temporaria("rotacao");
+        std::fs::create_dir_all(&pasta).unwrap();
+        for d in 1..=12 {
+            std::fs::write(pasta.join(format!("dados-2026-01-{d:02}.db")), "").unwrap();
+        }
+        std::fs::write(pasta.join("outro.txt"), "").unwrap();
+        // Cópia feita à mão pela pessoa: não conta nem é apagada.
+        std::fs::write(pasta.join("dados-2026-01-01 - Copia.db"), "").unwrap();
+        // A do dia 12 já existe: não é refeita (continua vazia).
+        guardar_copia(&con, &pasta, NaiveDate::from_ymd_opt(2026, 1, 12).unwrap()).unwrap();
+        assert_eq!(std::fs::metadata(pasta.join("dados-2026-01-12.db")).unwrap().len(), 0);
+        guardar_copia(&con, &pasta, NaiveDate::from_ymd_opt(2026, 1, 13).unwrap()).unwrap();
+        let mut nomes: Vec<String> = std::fs::read_dir(&pasta).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        nomes.sort();
+        assert_eq!(nomes.len(), 12);
+        assert_eq!(
+            (nomes[0].as_str(), nomes[1].as_str(), nomes[10].as_str(), nomes[11].as_str()),
+            ("dados-2026-01-01 - Copia.db", "dados-2026-01-04.db", "dados-2026-01-13.db", "outro.txt")
+        );
+        let _ = std::fs::remove_dir_all(&pasta);
     }
 
     #[test]

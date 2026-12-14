@@ -34,6 +34,7 @@ pub fn run() {
             lixeira::lixeira_restaurar,
             lixeira::lixeira_excluir_agora,
             lixeira::lixeira_esvaziar,
+            lixeira::lixeira_abrir_copias,
             sistema::config_ler,
             sistema::config_salvar,
             sistema::pasta_existe,
