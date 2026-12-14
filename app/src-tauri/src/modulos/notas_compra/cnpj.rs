@@ -116,8 +116,9 @@ pub fn ler(linhas: &[Vec<Palavra>]) -> NotaLida {
     let trechos: Vec<String> = corridas.iter().flatten().cloned().chain(emendas).collect();
     let janelas = || trechos.iter().flat_map(|s| (0..=s.len().saturating_sub(44)).filter_map(move |i| s.get(i..i + 44)));
     let chave = janelas().find_map(ler_chave).or_else(|| {
-        // Um dígito lido errado: só vale uma correção única, ou a única cujo CNPJ também está escrito na
-        // página. Erro no número ou no código fica ambíguo e cai fora (não inventa chave).
+        // Um dígito lido errado: só vale a correção única cujo CNPJ também está escrito na página (sem
+        // isso, num quadro de produtos cheio de números, uma "chave" corrigida pode sair do nada). Erro no
+        // número ou no código fica ambíguo e cai fora (não inventa chave).
         let mut corrigidas: Vec<Chave> = Vec::new();
         for j in janelas() {
             for i in 0..44 {
@@ -130,9 +131,7 @@ pub fn ler(linhas: &[Vec<Palavra>]) -> NotaLida {
                 }
             }
         }
-        if corrigidas.len() > 1 {
-            corrigidas.retain(|c| todos.contains(&c.emitente));
-        }
+        corrigidas.retain(|c| todos.contains(&c.emitente));
         (corrigidas.len() == 1).then(|| corrigidas.remove(0))
     });
 
@@ -273,8 +272,11 @@ mod testes {
         assert_eq!(n.chave.unwrap().numero, 4321);
         assert_eq!(n.cnpjs, [LOJA], "o emitente sai da lista de outros CNPJs");
 
-        // Um dígito errado no CNPJ da chave (3 lido como 6), com vírgula e ' no meio: correção única.
-        let n = ler(&[linha(0.0, &["35", "2511", "11222,'363", "000181-55-001", "000004321", "1876", "54321-3"])]);
+        // Um dígito errado no CNPJ da chave (3 lido como 6), com vírgula e ' no meio: corrige se o CNPJ
+        // está escrito na página; sem ele, não arrisca.
+        let errada_cnpj = || linha(9.0, &["35", "2511", "11222,'363", "000181-55-001", "000004321", "1876", "54321-3"]);
+        assert_eq!(ler(&[errada_cnpj()]).chave, None);
+        let n = ler(&[linha(0.0, &["CNPJ", "11.222.333/0001-81"]), errada_cnpj()]);
         assert_eq!(n.chave.map(|c| c.emitente), Some(EMITENTE.into()));
         // Um dígito errado no número da nota: várias correções possíveis, não inventa.
         let mut errada = CHAVE.to_string();
