@@ -75,6 +75,12 @@ export function Menu({ acoes, posicao, aoFechar }: { acoes: Acao[]; posicao: { x
   const itens = () => [...(caixa.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [])];
 
   useEffect(() => {
+    // Ao fechar, o foco volta a quem abriu o menu, se não foi para outro lugar (um diálogo aberto pela ação).
+    const antes = document.activeElement as HTMLElement | null;
+    return () => { if (document.activeElement === document.body) antes?.focus(); };
+  }, []);
+
+  useEffect(() => {
     itens()[0]?.focus();
     const fora = (e: MouseEvent) => { if (!caixa.current?.contains(e.target as Node)) aoFechar(); };
     window.addEventListener("mousedown", fora);

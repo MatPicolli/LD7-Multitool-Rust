@@ -11,6 +11,8 @@ export interface PropsTela {
   abrir: (id: ModuloId, filtro?: string) => void;
   /** Recalcula as pendências do Início e a contagem da Lixeira (chame depois de gravar algo). */
   atualizarInicio: () => void;
+  /** Liga ou desliga 'em andamento' no item do menu: trabalho começado e não guardado (spec 6.6). */
+  marcarAndamento: (sim: boolean) => void;
 }
 
 /** O que a tela Ajustes passa à seção de cada módulo (src/telas/<modulo>/Ajustes.tsx). */

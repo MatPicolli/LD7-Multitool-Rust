@@ -119,14 +119,13 @@ fn avisos(con: &Connection) -> Vec<Pendencia> {
             None, "aviso", "Revisar",
         ));
     }
-    for (chave, nome, modulo) in [
-        ("autoemail_pasta_nfe", "das notas fiscais", "enviar-notas"),
-        ("autoemail_pasta_boletos", "dos boletos para enviar", "boletos"),
-        ("boletos_pasta_pdfs", "dos boletos para importar", "boletos"),
-        ("notasentrada_pasta_raiz", "das notas de compra", "notas-compra"),
-        ("despesas_pasta_downloads", "das 2ª vias de despesas", "despesas"),
+    // A pasta dos boletos é um ajuste só (Q-G1): a mesma que Enviar notas e Boletos usam.
+    for (v, nome, modulo) in [
+        (config::obter(con, "autoemail_pasta_nfe"), "das notas fiscais", "enviar-notas"),
+        (crate::modulos::enviar_notas::pasta_boletos(con), "dos boletos", "boletos"),
+        (config::obter(con, "notasentrada_pasta_raiz"), "das notas de compra", "notas-compra"),
+        (config::obter(con, "despesas_pasta_downloads"), "das 2ª vias de despesas", "despesas"),
     ] {
-        let v = config::obter(con, chave);
         if !v.trim().is_empty() && !Path::new(&v).is_dir() {
             a.push(aviso("ajustes", modulo, format!("A pasta {nome} não está acessível"), Some(v), "perigo", "Escolher pasta"));
         }
@@ -146,7 +145,7 @@ fn para_comecar(con: &Connection) -> Vec<Passo> {
     let passos = vec![
         passo("conta-envio", "Lojão da 7", "Conta de envio (e-mail e senha)", ContaEnvio::carregar(con).configurada(), "Configurar envio", "ajustes", Some("enviar-notas")),
         passo("pasta-notas", "Lojão da 7", "Pasta das notas fiscais (PDFs dos clientes)", tem("autoemail_pasta_nfe"), "Escolher pasta", "ajustes", Some("enviar-notas")),
-        passo("pasta-boletos", "Lojão da 7", "Pasta dos boletos", tem("autoemail_pasta_boletos") || tem("boletos_pasta_pdfs"), "Escolher pasta", "ajustes", Some("boletos")),
+        passo("pasta-boletos", "Lojão da 7", "Pasta dos boletos", !crate::modulos::enviar_notas::pasta_boletos(con).trim().is_empty(), "Escolher pasta", "ajustes", Some("boletos")),
         passo("pasta-notas-compra", "Lojão da 7", "Pasta das notas de compra", tem("notasentrada_pasta_raiz"), "Escolher pasta", "ajustes", Some("notas-compra")),
         passo("pasta-despesas", "Lojão da 7", "Despesas: pasta onde você salva as 2ª vias", tem("despesas_pasta_downloads"), "Escolher pasta", "ajustes", Some("despesas")),
         passo("email-contas", "Lojão da 7", "Despesas: e-mail das contas (opcional)", tem("despesas_imap_servidor"), "Configurar", "ajustes", Some("despesas")),

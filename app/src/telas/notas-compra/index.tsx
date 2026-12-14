@@ -18,7 +18,7 @@ interface Mini {
 const nomeDe = (caminho: string) => caminho.split(/[\\/]/).pop() ?? caminho;
 
 /** Notas de compra (spec 6.6): marcar as fotos na ordem das páginas e guardar na pasta do fornecedor. */
-export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: PropsTela) {
+export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio, marcarAndamento }: PropsTela) {
   const { avisar, avisarErro } = useAvisos();
   const [est, setEst] = useState<Estado | null>(null);
   const [erroEst, setErroEst] = useState<unknown>(null);
@@ -42,6 +42,9 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
   const [dialogo, setDialogo] = useState<null | "criar" | "desmarcar" | "outros" | { defeito: string }>(null);
   const galeria = useRef<HTMLUListElement>(null);
   const painel = useRef<HTMLElement>(null);
+  // A nota em montagem fica guardada ao trocar de módulo; o menu mostra 'em andamento' (6.6).
+  const emAndamento = marcadas.length > 0;
+  useEffect(() => marcarAndamento(emAndamento), [emAndamento]); // marcarAndamento muda a cada render do App
   const marcadasRef = useRef(marcadas);
   marcadasRef.current = marcadas;
   const minisRef = useRef(minis);

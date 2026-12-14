@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Boleto, buscar};
 use crate::comum::{config, datas, dinheiro, email};
+use crate::modulos::enviar_notas::envio::{self, Registro};
 
 pub const ASSUNTO_PADRAO: &str = "Boleto — {nome} (venc. {vencimento})";
 pub const CORPO_PADRAO: &str = "Olá,\r\n\r\nSegue em anexo o boleto.\r\n\r\nAtenciosamente.";
@@ -178,12 +179,12 @@ pub struct Enviado {
 
 /// Depois do envio que deu certo: histórico do Enviar notas (regra 21), 'Enviado em' no boleto e a
 /// lembrança do contato (regra 23: só se um contato foi escolhido e ainda tem e-mail no 'Para').
-pub fn registrar(con: &Connection, b: &Boleto, para: &[String], assunto: &str, n_anexos: usize, contato_id: Option<i64>) -> Result<String, String> {
-    email::registrar_envio(con, para, assunto, n_anexos)?;
+pub fn registrar(con: &Connection, b: &Boleto, r: &Registro) -> Result<String, String> {
+    envio::registrar_envio(con, r)?;
     let agora = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
     con.execute("UPDATE boletos SET enviado_em = ?1 WHERE id = ?2", rusqlite::params![agora, b.id]).map_err(|e| e.to_string())?;
-    let contato = contato_id.and_then(|id| contatos(con).ok()?.into_iter().find(|c| c.id == id));
-    if let Some(c) = contato.filter(|c| !b.nome.trim().is_empty() && c.emails.iter().any(|e| para.iter().any(|p| p.eq_ignore_ascii_case(e)))) {
+    let contato = contatos(con)?.into_iter().find(|c| c.id == r.contato_id);
+    if let Some(c) = contato.filter(|c| !b.nome.trim().is_empty() && c.emails.iter().any(|e| r.para.iter().any(|p| p.eq_ignore_ascii_case(e)))) {
         con.execute(
             "INSERT INTO preferencia_cadastro_boleto (nome, cadastro_id) VALUES (?1, ?2)
              ON CONFLICT(nome) DO UPDATE SET cadastro_id = excluded.cadastro_id",
@@ -202,8 +203,25 @@ pub fn enviar(con: &Connection, p: Pedido) -> Result<Enviado, String> {
     }
     let para = destinatarios(&p.para)?;
     let anexos = anexos(&b, p.anexar_nota, p.sem_boleto)?;
-    email::enviar(&conta, &para, &p.assunto, &p.corpo, &anexos)?;
-    let enviado_em = registrar(con, &b, &para, &p.assunto, anexos.len(), p.contato_id)
+    let arquivos: Vec<String> = anexos.iter().map(|a| a.display().to_string()).collect();
+    let contatos = contatos(con)?;
+    let contato = p.contato_id.and_then(|id| contatos.iter().find(|c| c.id == id));
+    // Mesmo histórico do Enviar notas (6.1 regra 11): aparece em Enviados com 'Veio de: Boletos'.
+    let r = Registro {
+        contato_id: contato.map_or(0, |c| c.id),
+        contato: contato.map_or("", |c| c.nome.as_str()),
+        para: &para,
+        assunto: &p.assunto,
+        corpo: &p.corpo,
+        arquivos: &arquivos,
+        origem: "boletos",
+    };
+    if let Err(e) = email::enviar(&conta, &para, &p.assunto, &p.corpo, &anexos) {
+        let frase = e.split(crate::comum::erro::SEPARADOR).next().unwrap_or(&e);
+        envio::registrar_falha(con, &r, frase)?;
+        return Err(e);
+    }
+    let enviado_em = registrar(con, &b, &r)
         .map_err(|e| crate::comum::erro::com_detalhes("O boleto foi enviado, mas não consegui anotar o envio no histórico.", &e))?;
     Ok(Enviado { para, enviado_em })
 }
@@ -268,18 +286,25 @@ mod testes {
 
         let b = buscar(&con, 1).unwrap();
         // Contato escolhido mas todos os e-mails dele tirados: não lembra.
-        registrar(&con, &b, &["z@y.com".into()], "Assunto", 1, Some(1)).unwrap();
+        let registrar = |para: &[&str], n: usize, contato: Option<i64>| {
+            let para: Vec<String> = para.iter().map(|s| s.to_string()).collect();
+            let arquivos = vec!["boleto.pdf".to_string(); n];
+            let r = Registro { contato_id: contato.unwrap_or(0), contato: "", para: &para, assunto: "Assunto", corpo: "", arquivos: &arquivos, origem: "boletos" };
+            registrar(&con, &b, &r)
+        };
+        registrar(&["z@y.com"], 1, Some(1)).unwrap();
         assert_eq!(lembrado(&con, "acme ltda", &c).unwrap(), None);
         // Sem contato escolhido: não lembra.
-        registrar(&con, &b, &["a@x.com".into()], "Assunto", 1, None).unwrap();
+        registrar(&["a@x.com"], 1, None).unwrap();
         assert_eq!(lembrado(&con, "acme ltda", &c).unwrap(), None);
-        let quando = registrar(&con, &b, &["a@x.com".into(), "z@y.com".into()], "Assunto", 2, Some(1)).unwrap();
+        let quando = registrar(&["a@x.com", "z@y.com"], 2, Some(1)).unwrap();
         // Chave = nome do boleto sem maiúsculas.
         assert_eq!(lembrado(&con, "ACME LTDA", &c).unwrap(), Some(1));
         assert_eq!(buscar(&con, 1).unwrap().enviado_em, quando);
-        let (para, anexos): (String, i64) =
-            con.query_row("SELECT para, anexos FROM historico_email ORDER BY id DESC LIMIT 1", [], |l| Ok((l.get(0)?, l.get(1)?))).unwrap();
-        assert_eq!((para.as_str(), anexos), ("a@x.com; z@y.com", 2));
+        let (para, anexos, origem): (String, i64, String) = con
+            .query_row("SELECT para, anexos, origem FROM historico_email ORDER BY id DESC LIMIT 1", [], |l| Ok((l.get(0)?, l.get(1)?, l.get(2)?)))
+            .unwrap();
+        assert_eq!((para.as_str(), anexos, origem.as_str()), ("a@x.com; z@y.com", 2, "boletos"));
         // Contato que foi para a Lixeira: a lembrança não traz nada.
         con.execute("UPDATE cadastros_email SET excluido_em = 'x' WHERE id = 1", []).unwrap();
         assert_eq!(lembrado(&con, "ACME LTDA", &contatos(&con).unwrap()).unwrap(), None);

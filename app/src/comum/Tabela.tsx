@@ -10,13 +10,16 @@ export interface Coluna<T> {
   alinhar?: "inicio" | "centro" | "fim";
   /** Largura CSS ("8rem", "20%"). Sem largura, a coluna divide o que sobra. */
   largura?: string;
+  /** Título clicável que ordena (seta visível e aria-sort, spec 5.9). O módulo decide a ordem. */
+  aoOrdenar?: () => void;
+  ordem?: "ascending" | "descending" | "none";
 }
 
 export interface PropsTabela<T> {
   /** Nome da lista para o leitor de tela ("Boletos"). */
   rotulo: string;
   colunas: Coluna<T>[];
-  /** Já filtradas e na ordem do módulo (a tabela não ordena: cada módulo tem a sua ordem fixa). */
+  /** Já filtradas e na ordem do módulo (a tabela não ordena: só avisa o clique no título, `aoOrdenar`). */
   linhas: T[];
   chave: (linha: T) => Chave;
   /** Seleção controlada pelo módulo (sobrevive a filtros: mostre 'N fora da vista', spec 5.9). */
@@ -91,6 +94,8 @@ export function Tabela<T>(p: PropsTabela<T>) {
   };
 
   const tecla = (e: KeyboardEvent) => {
+    // Botões e campos dentro da célula tratam as próprias teclas (Enter num link 'Enviar' não abre a linha).
+    if ((e.target as HTMLElement).closest("button, input, select, textarea, a")) return;
     const i = Math.max(chaves.indexOf(atual), 0);
     const mover: Record<string, number> = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: chaves.length - 1, PageDown: i + 10, PageUp: i - 10 };
     if (e.key in mover) {
@@ -156,7 +161,14 @@ export function Tabela<T>(p: PropsTabela<T>) {
               </th>
             )}
             {p.colunas.map((c) => (
-              <th key={c.id} scope="col" className={`alinhar-${c.alinhar ?? "inicio"}`}>{c.titulo}</th>
+              <th key={c.id} scope="col" className={`alinhar-${c.alinhar ?? "inicio"}`} aria-sort={c.aoOrdenar ? (c.ordem ?? "none") : undefined}>
+                {c.aoOrdenar ? (
+                  <button type="button" className="tabela-ordenar" onClick={c.aoOrdenar}>
+                    {c.titulo}
+                    <span aria-hidden="true">{c.ordem === "ascending" ? " ↑" : c.ordem === "descending" ? " ↓" : ""}</span>
+                  </button>
+                ) : c.titulo}
+              </th>
             ))}
           </tr>
         </thead>

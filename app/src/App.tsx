@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Button } from "./relevo";
+import { Button, Icon } from "./relevo";
 import { AJUSTES, GRUPOS, INICIO, TODOS, porId, type Modulo, type ModuloComDados, type ModuloId } from "./modulos";
 import { AvisosProvider, ErrorBoundary, MensagemErro, abrirArquivo, abrirPrograma, caminhoDados, pendenciasInicio, plural, registrarErro, useAvisos, type Inicio as DadosInicio } from "./comum";
 import BarraTitulo from "./BarraTitulo";
@@ -65,6 +65,16 @@ function Casco() {
   // Filtro pedido ao abrir cada módulo; `pedido` muda a cada abertura para a tela reaplicar.
   const [pedidos, setPedidos] = useState<Partial<Record<ModuloId, { filtro: string | null; pedido: number }>>>({});
   const [inicio, setInicio] = useState<EstadoInicio>({ tipo: "verificando" });
+  const [andamento, setAndamento] = useState<ReadonlySet<ModuloId>>(new Set());
+  const marcarAndamento = useCallback((id: ModuloId, sim: boolean) => {
+    setAndamento((a) => {
+      if (a.has(id) === sim) return a;
+      const n = new Set(a);
+      if (sim) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+  }, []);
 
   const abrir = useCallback((id: ModuloId, filtro?: string) => {
     setAtivo(id);
@@ -131,7 +141,10 @@ function Casco() {
           title={m.atalho}
           onClick={() => abrir(m.id)}
         >
-          <span>{m.nome}</span>
+          <span>
+            {m.nome}
+            {andamento.has(m.id) && <span className="menu-andamento"><Icon name="dot" />em andamento</span>}
+          </span>
           {n > 0 && (
             <span className="menu-contagem" aria-label={plural(n, "pendência", "pendências")}>
               {n}
@@ -170,7 +183,7 @@ function Casco() {
       <main className="conteudo">
         {TODOS.filter((m) => visitados.has(m.id)).map((m) => {
           const p = pedidos[m.id] ?? { filtro: null, pedido: 0 };
-          const props = { filtro: p.filtro, pedido: p.pedido, ativo: m.id === ativo, abrir, atualizarInicio: verificar };
+          const props = { filtro: p.filtro, pedido: p.pedido, ativo: m.id === ativo, abrir, atualizarInicio: verificar, marcarAndamento: (sim: boolean) => marcarAndamento(m.id, sim) };
           const Tela = m.id in TELAS ? TELAS[m.id as ModuloComDados].Tela : null;
           return (
             <div key={m.id} hidden={m.id !== ativo} className="tela">

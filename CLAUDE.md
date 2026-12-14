@@ -23,6 +23,27 @@ independente. Interface **inteiramente em português** (código, UI e mensagens)
   entregar; o que depende de tela (layout, cliques) continua sendo validado por
   leitura e pelo usuário, na máquina Windows dele — seja honesto sobre isso.
 
+## Versão Tauri (reescrita, branch `tauri`)
+
+A reescrita fica em **`app/`**: Tauri 2 + Rust (`app/src-tauri`) e React/TypeScript
+(`app/src`) com o design system Relevo (`app/src/relevo`). O comportamento de cada
+tela segue `docs/ESPECIFICACAO-UX.md` (o capítulo 8 vence os outros). Os seis
+módulos estão prontos; o C# aqui descrito continua como referência das regras e
+segue em uso durante a transição. Detalhes em `app/README.md` e `app/PADROES.md`.
+
+- **Rodar:** em `app/`, `npm install` e `npm run tauri dev`. Testes: `cargo test`
+  e `cargo clippy --all-targets` em `app/src-tauri`; `npm run build` em `app/`.
+- **Dados:** em desenvolvimento o app lê `app/dev-data/dados.db` (cópia, fora do
+  git) ou o caminho em `LD7_DADOS`. Nunca aponte para o `dados.db` em uso.
+- **Esquema só aditivo e idempotente:** `CREATE TABLE/INDEX IF NOT EXISTS`,
+  `db::adicionar_coluna`. Nada de DROP, RENAME ou mudar formato de coluna: o
+  programa C# usa o mesmo arquivo. Datas `yyyy-MM-dd`, valores em texto
+  invariante (`1325.41`), CPF/CNPJ só dígitos.
+- **Lixeira (spec 5.18):** excluir é carimbar `excluido_em` (`lixeira::excluir`),
+  nunca `DELETE`; toda consulta filtra `excluido_em = ''`, mas checagens de
+  duplicidade não (a chave continua ocupada). O C# não conhece `excluido_em`:
+  o que está na Lixeira ainda aparece no programa antigo.
+
 ## Arquitetura modular (o ponto central)
 
 Os módulos são descobertos **automaticamente por reflexão** — não há registro

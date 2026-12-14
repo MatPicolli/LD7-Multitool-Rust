@@ -50,6 +50,7 @@ export default function AjustesModulo({ atualizarInicio }: PropsAjustes) {
     <div className="ajustes-grade">
       <CampoPasta
         rotulo="Pasta das notas de compra"
+        tituloDialogo="Escolha a pasta onde ficam as notas de compra"
         valor={raiz}
         aoMudar={salvar}
         erro={est?.situacao === "fora-do-ar" ? "Não encontramos esta pasta. Use Escolher pasta." : null}

@@ -90,6 +90,9 @@ CPF/CNPJ só dígitos. INSERTs sempre com lista de colunas.
 - Excluir = `lixeira::excluir(con, "boletos", &ids)` (os filhos vão junto com o mesmo carimbo). Na tela,
   use `excluirParaLixeira` + aviso com 'Desfazer' chamando `restaurarDaLixeira`. Nunca `DELETE`.
 - Representante na Lixeira: clientes mostram o nome com '(na Lixeira)'.
+- Exceção única ao "nunca `DELETE`": o 'Desfazer' logo depois de uma importação (Boletos e Comissões) apaga
+  de vez só as linhas que acabaram de entrar e ninguém mexeu (Boletos: A receber, nunca enviados; Comissões:
+  sem `venda_id`). Na Lixeira elas deixariam a chave de importação ocupada por 30 dias e impediriam importar de novo.
 
 ### Erros
 
@@ -112,12 +115,12 @@ Detalhe técnico vai depois do separador, e é gravado no `registro-erros.txt`:
 | `febraban` | `ler(texto) -> Option<LinhaLida { linha, valor, vencimento }>` (Despesas/Febraban.cs) · `vencimento_do_fator(u32)` (ciclo reiniciado em 22/02/2025) · `ler_boleto(&[String] páginas, nome_arquivo) -> Vec<BoletoLido>` (LeitorBoletoPdf.cs; campo não lido = `None`, para a tela pedir conferência) |
 | `pdf_texto` | `paginas(&Path) -> Result<Vec<String>>` · `paginas_de(&[u8])` |
 | `pdf` | `Pdf::novo(titulo, Orientacao::{Retrato,Paisagem})`, `.texto`, `.texto_em(.., largura, .., Alinhar)`, `.medir`, `.linha`, `.retangulo`, `.nova_pagina`, `.salvar(&Path)` (pontos, y a partir do topo, fonte Segoe UI do Windows) · `tabela(titulo, subtitulo, orientacao, &[Coluna], &[Vec<String>]) -> (Pdf, y_final)` · `caminho_livre(pasta, nome)` (não sobrescreve: "nome (2).pdf") |
-| `email` | `ContaEnvio::carregar(con)` / `.configurada()` / `.salvar(con, Some(nova_senha))` (senha só muda se vier `Some`) · `enviar(&conta, &para, assunto, corpo, &anexos)` (bloqueante: rode em `spawn_blocking`) · `registrar_envio(con, &para, assunto, n_anexos)` · `abrir_imap(servidor, porta, ssl, usuario, senha)` · `ler_mensagem(&[u8]) -> Option<MensagemLida { de, assunto, texto, anexos }>` |
+| `email` | `ContaEnvio::carregar(con)` / `.configurada()` / `.salvar(con, Some(nova_senha))` (senha só muda se vier `Some`) · `enviar(&conta, &para, assunto, corpo, &anexos)` (bloqueante: rode em `spawn_blocking`) · `abrir_imap(servidor, porta, ssl, usuario, senha)` · `ler_mensagem(&[u8]) -> Option<MensagemLida { de, assunto, texto, anexos }>` |
 | `http` | `cliente(segundos) -> reqwest::Client` (agente de navegador, cookies) · `texto(&cliente, url).await` · `traduzir(&reqwest::Error)` |
 | `erro` | `com_detalhes(frase, detalhe)` · `registrar(texto)` |
 
 Outros: `db::no_banco`, `db::abrir`, `db::adicionar_coluna`, `db::coluna_existe`, `db::pasta_dados()` (onde gravar PDFs gerados),
-`lixeira::{excluir, restaurar}`, `modulos::{arg, json, desconhecida, contar_e_somar, Pendencia}`, `sistema::copiar_por_um_tempo`.
+`lixeira::{excluir, restaurar}`, `modulos::enviar_notas::envio::{registrar_envio, registrar_falha}` (histórico Enviados, com `origem`), `modulos::enviar_notas::{pasta_boletos, conflito}` (a pasta dos boletos é uma só, Q-G1), `modulos::{arg, json, desconhecida, contar_e_somar, Pendencia}`, `sistema::copiar_por_um_tempo`.
 
 ### Pendências do Início
 
@@ -126,11 +129,12 @@ Uma `Pendencia` só existe com quantidade > 0. `filtro` diz como a tela do módu
 
 | Módulo | Filtros |
 |---|---|
-| boletos | `vencidos`, `vencendo`, `protestados` |
-| despesas | `vencidas`, `vencendo`, `senhas` (itens com senha ilegível) |
-| comissoes | `a-pagar-vendedor`, `vencidas`, `vencendo`, `importar` (Para começar) |
-| enviar-notas | `cadastrar` (Para começar: abre o cadastro de contato) |
-| clientes | `importar` (Para começar) |
+| boletos | `vencidos`, `vencendo`, `protestados`, `conferir`, `sem-pdf`, `sem-nota`, `nao-enviados`, `importar` |
+| despesas | `vencidas`, `vencendo`, `faltam`, `completar`, `atencao`, `senhas` (itens com senha ilegível) |
+| comissoes | `a-pagar-vendedor`, `vencidas`, `vencendo`, `fechar-mes` (abre o Fechar mês), `importar` (Para começar) |
+| enviar-notas | `cadastrar` (Para começar), `nao-enviadas`, `sem-contato`, `falhas`, `repetidos`, `enviados` (aba Enviados; usado pelo 'Ver enviados' de Boletos) |
+| clientes | `importar` (Para começar), `representantes-incompletos`, `documento-em-dobro` |
+| notas-compra | `defeito` (fotos que não abrem) |
 | ajustes | `geral`, `lixeira` ou o id de um módulo (abre a seção dele) |
 
 Pode criar filtros novos para pendências novas do seu módulo; documente no `mod.rs`.
@@ -165,6 +169,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
 - `chamar<T>(modulo, acao, args)` invoca o despachante. Erros chegam como texto; mostre com `<MensagemErro erro={e}>`
   perto do problema ou `avisarErro(e)` quando for algo em segundo plano.
 - Depois de gravar algo que muda pendências, chame `atualizarInicio()`.
+- `marcarAndamento(true)` mostra 'em andamento' no item do menu (trabalho começado e não guardado).
 - `ativo` é true quando a tela está visível: atalhos (`useAtalhos(ativo, {...})`) e foco só com ele.
   A tela não é desmontada ao trocar de módulo (guarda o estado).
 
@@ -173,13 +178,13 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
 | Peça | Uso |
 |---|---|
 | `Cabecalho` | `<Cabecalho modulo="boletos" abrir={abrir}>{botões extras}</Cabecalho>`: nome, para que serve e 'Ajustes' |
-| `Tabela` | `<Tabela rotulo="Boletos" colunas={cols} linhas={visiveis} chave={(b) => b.id} selecionadas={sel} aoSelecionar={setSel} multipla nomeLinha={(b) => b.nome} aoAtivar={editar} aoMenu={(b, pos) => setMenu(pos)} aoExcluir={pedirExclusao} destaque={(b) => (vencido(b) ? "perigo" : undefined)} vazio={<EstadoVazio .../>} />`. Coluna: `{ id, titulo, celula: (b) => ..., alinhar?: "fim", largura?: "8rem" }`. Teclado: setas, Home/End, PgUp/PgDn, Espaço, Ctrl+A, Enter, Delete, Shift+F10 |
+| `Tabela` | `<Tabela rotulo="Boletos" colunas={cols} linhas={visiveis} chave={(b) => b.id} selecionadas={sel} aoSelecionar={setSel} multipla nomeLinha={(b) => b.nome} aoAtivar={editar} aoMenu={(b, pos) => setMenu(pos)} aoExcluir={pedirExclusao} destaque={(b) => (vencido(b) ? "perigo" : undefined)} vazio={<EstadoVazio .../>} />`. Coluna: `{ id, titulo, celula: (b) => ..., alinhar?: "fim", largura?: "8rem", aoOrdenar?, ordem?: "ascending" \| "descending" \| "none" }` (com `aoOrdenar` o título vira botão com seta e `aria-sort`; a ordem continua do módulo). Teclas vindas de botões e campos dentro da célula não mexem na linha. Teclado: setas, Home/End, PgUp/PgDn, Espaço, Ctrl+A, Enter, Delete, Shift+F10 |
 | `PainelDetalhe`, `ListaDados` | `<div className="area-lista"><Tabela/><PainelDetalhe titulo=... acoes={...}><ListaDados itens={[["Vencimento", "12/12/2026"]]}/></PainelDetalhe></div>` |
 | `BarraAcoes`, `Menu` | `<BarraAcoes destaque={{ rotulo: "Importar PDFs", aoClicar }} acoes={[{ rotulo: "Marcar recebido", aoClicar, indisponivel: sel.size ? undefined : "Escolha um boleto na lista" }]} mais={[{ rotulo: "Excluir", aoClicar, perigo: true }]} resumo="3 selecionados · R$ 412,30" foraDaVista={2} aoMostrarSelecionadas={...} />`. Ações `perigo` vão para 'Mais'. Clique-direito: `<Menu acoes={mesmaLista} posicao={pos} aoFechar={...}/>` |
 | `Pesquisa`, `Realce` | `<Pesquisa valor={busca} aoMudar={setBusca} ativo={ativo} />` (foco ao abrir, Ctrl+F, Esc limpa) e `<Realce texto={b.nome} consulta={busca} />` nas células |
 | `Dialogo`, `Confirmar` | `<Confirmar aberto titulo="Excluir o cliente 0492 · ACME?" perigo="Excluir cliente" alternativa={{ rotulo: "Desativar", aoClicar }} aoConfirmar={...} aoVoltar={...}>Vai para a Lixeira e pode ser restaurado por 30 dias.</Confirmar>` (foco começa em 'Voltar', Esc volta) |
-| `useAvisos` | `const { avisar, avisarErro } = useAvisos(); avisar("Boleto de ACME marcado como recebido.", { desfazer: () => chamar(...), acoes: [{ rotulo: "Abrir pasta", aoClicar }] })`. 'Desfazer' fica ~10 s; Ctrl+Z também desfaz |
-| Campos | `<Formulario rotulo="Boleto" aoSalvar={salvar} aoVoltar={voltar}>` com `CampoTexto`, `CampoData` (valor ISO, `aoMudar(iso \| "" \| null)`, `sugerirHoje`), `CampoDinheiro` (valor invariante, `aoMudar(v \| "" \| null)`), `CampoNumero`, `CampoSelecao`, `CampoCaixa`, `CampoAreaTexto`, `CampoSenha` (`guardada: "sim" \| "ilegivel" \| "nao"`; vazio = manter), `CampoPasta`. Todos com `rotulo`, `erro`, `dica`, `obrigatorio`, `aoSair`. Ao salvar com erro: `focarPrimeiroErro()`. Ctrl+S/F8 salvam, Esc volta, Enter vai ao próximo campo |
+| `useAvisos` | `const { avisar, avisarErro } = useAvisos(); avisar("Boleto de ACME marcado como recebido.", { desfazer: () => chamar(...), acoes: [{ rotulo: "Abrir pasta", aoClicar, dica: caminho }] })`. 'Desfazer' fica ~10 s; Ctrl+Z também desfaz |
+| Campos | `<Formulario rotulo="Boleto" aoSalvar={salvar} aoVoltar={voltar}>` com `CampoTexto`, `CampoData` (valor ISO, `aoMudar(iso \| "" \| null)`, `sugerirHoje`), `CampoDinheiro` (valor invariante, `aoMudar(v \| "" \| null)`), `CampoNumero`, `CampoSelecao`, `CampoCaixa`, `CampoAreaTexto`, `CampoSenha` (`guardada: "sim" \| "ilegivel" \| "nao"`; vazio = manter), `CampoPasta` (`tituloDialogo` opcional para a janela de escolher). Todos com `rotulo`, `erro`, `dica`, `obrigatorio`, `aoSair`. Ao salvar com erro: `focarPrimeiroErro()`. Ctrl+S/F8 salvam, Esc volta, Enter vai ao próximo campo |
 | `EstadoVazio` | `<EstadoVazio caso="nunca" \| "filtro" \| "em-dia" \| "configurar" \| "fora-do-ar" titulo="Nenhum boleto ainda" texto="..." acoes={<Button ...>Importar PDFs</Button>} />` (spec 5.6: sempre uma saída) |
 | `Situacao` | `<Situacao tom="perigo">Vencido há 5 dias</Situacao>` (palavra + ícone). `prazo(vencimentoIso, { feminino, avisoDias: 2 })` devolve `{ texto, tom }` |
 | `MensagemErro` | `<MensagemErro erro={e} preservado="O rascunho continua salvo." acoes={<Button>Tentar de novo</Button>} />` |

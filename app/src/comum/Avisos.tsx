@@ -5,6 +5,8 @@ import { erroDe, registrarErro } from "./api";
 interface Acao {
   rotulo: string;
   aoClicar: () => void;
+  /** Dica ao parar o mouse (o caminho do arquivo em 'Mostrar na pasta', por exemplo). */
+  dica?: string;
 }
 
 interface Opcoes {
@@ -126,7 +128,7 @@ function CaixaAviso({ aviso, tirar, desfazer }: { aviso: Aviso; tirar: (id: numb
           <div className="aviso-acoes">
             {aviso.desfazer && <Button variant="soft" size="sm" aria-keyshortcuts="Control+Z" onClick={() => desfazer(aviso)}>Desfazer</Button>}
             {aviso.acoes?.map((x) => (
-              <Button key={x.rotulo} variant="soft" size="sm" onClick={() => { tirar(aviso.id); x.aoClicar(); }}>{x.rotulo}</Button>
+              <Button key={x.rotulo} variant="soft" size="sm" title={x.dica} onClick={() => { tirar(aviso.id); x.aoClicar(); }}>{x.rotulo}</Button>
             ))}
           </div>
         )}

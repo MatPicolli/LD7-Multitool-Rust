@@ -90,9 +90,12 @@ struct Pastas {
     contagem_boletos: arquivos::Contagem,
 }
 
-fn conflito(con: &Connection) -> Option<(String, String)> {
+/// (envio, importação) quando as duas chaves antigas apontam pastas diferentes; a mesma pasta
+/// escrita com outra caixa ou barra no fim não conta. Boletos usa esta mesma checagem.
+pub fn conflito(con: &Connection) -> Option<(String, String)> {
     let (a, b) = (config::obter(con, "autoemail_pasta_boletos"), config::obter(con, "boletos_pasta_pdfs"));
-    (!a.trim().is_empty() && !b.trim().is_empty() && a.trim() != b.trim()).then_some((a, b))
+    let chave = |p: &str| p.trim().trim_end_matches(['\\', '/']).to_lowercase();
+    (!a.trim().is_empty() && !b.trim().is_empty() && chave(&a) != chave(&b)).then_some((a, b))
 }
 
 fn pastas(con: &Connection) -> Pastas {

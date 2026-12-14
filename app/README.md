@@ -43,7 +43,20 @@ Para construir um módulo, leia [`PADROES.md`](PADROES.md).
 ## Estado
 
 Pronto: casco (menu, atalhos, título da janela, lembrar tamanho/posição), abertura com cópia dos dados da
-versão anterior, esquema completo, Lixeira, tela Início (pendências, avisos, 'Para começar'), Ajustes
-(Geral e Lixeira), peças comuns e utilitários.
+versão anterior, esquema completo, Lixeira, tela Início (pendências, avisos, 'Para começar'), Ajustes,
+peças comuns e utilitários, e os seis módulos:
 
-Falta: as telas e ações dos seis módulos (cada um em `src/telas/<modulo>` e `src-tauri/src/modulos/<modulo>`).
+| Módulo | O que tem |
+|---|---|
+| Enviar notas (6.1) | Contatos com situação da última nota, envio com a conta SMTP compartilhada, histórico Enviados (com os envios de Boletos e as falhas), assistente da conta, pastas e texto do e-mail |
+| Boletos (6.2) | Abas e contadores, lançar e corrigir, importar PDFs da pasta com conferência, ligação com as notas, envio por e-mail, Ajustes |
+| Clientes (6.3) | Cadastro com busca de CNPJ e CEP, ficha em PDF, importação CSV, representantes |
+| Comissões (6.4) | Parcelas, lançar venda, Fechar mês com Fechamentos, importar planilha, imprimir tabela |
+| Despesas (6.5) | Itens e contas, busca automática (pasta, e-mail IMAP só leitura, site), Acesso com senhas cifradas |
+| Notas de compra (6.6) | Separar fotos por fornecedor e data, prévia, juntar ou outra nota, desfazer, visualizador |
+
+A pasta dos boletos é um ajuste só (Q-G1): Enviar notas e Boletos leem `modulos::enviar_notas::pasta_boletos`
+e gravam as duas chaves antigas.
+
+Ainda não conferido numa janela de verdade, tela por tela: foco, arrastar arquivos, layout a 200%, e os
+envios e buscas com servidores reais (os testes usam servidores falsos em 127.0.0.1).

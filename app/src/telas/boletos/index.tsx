@@ -253,13 +253,18 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
   });
 
   // ——— Colunas ———
+  // Título da coluna ordena: o primeiro clique usa a primeira ordem da coluna, o seguinte inverte (se houver).
+  const ordenavel = (asc: string, desc?: string) => ({
+    ordem: ordem === asc ? "ascending" : ordem === desc ? "descending" : "none",
+    aoOrdenar: () => setOrdem(ordem === asc && desc ? desc : asc),
+  } as const);
   const colunas: Coluna<Linha>[] = [
-    { id: "nome", titulo: "Cliente", celula: (l) => <Realce texto={l.nome} consulta={busca} /> },
+    { id: "nome", titulo: "Cliente", ...ordenavel("cliente"), celula: (l) => <Realce texto={l.nome} consulta={busca} /> },
     { id: "parcela", titulo: "Parcela", largura: "6rem", celula: (l) => l.parcela },
-    { id: "valor", titulo: "Valor", alinhar: "fim", largura: "8.5rem", celula: (l) => <Realce texto={reais(l.valor)} consulta={busca} /> },
-    { id: "venc", titulo: "Vencimento", largura: "7.5rem", celula: (l) => <Realce texto={isoParaBr(l.validade)} consulta={busca} /> },
+    { id: "valor", titulo: "Valor", ...ordenavel("valor-menor", "valor-maior"), alinhar: "fim", largura: "8.5rem", celula: (l) => <Realce texto={reais(l.valor)} consulta={busca} /> },
+    { id: "venc", titulo: "Vencimento", ...ordenavel("vencimento", "vencimento-desc"), largura: "7.5rem", celula: (l) => <Realce texto={isoParaBr(l.validade)} consulta={busca} /> },
     {
-      id: "situacao", titulo: "Situação", largura: "14rem",
+      id: "situacao", titulo: "Situação", ...ordenavel("situacao"), largura: "14rem",
       celula: (l) => (
         <span className="boletos-situacao">
           <Situacao tom={l.tom}>{l.situacao}</Situacao>
@@ -271,8 +276,8 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
         </span>
       ),
     },
-    { id: "nosso", titulo: "Nosso número", largura: "8rem", celula: (l) => <Realce texto={l.nosso_numero} consulta={busca} /> },
-    { id: "nota", titulo: "Nota", largura: "6rem", celula: (l) => <Realce texto={l.nfe_referente} consulta={busca} /> },
+    { id: "nosso", titulo: "Nosso número", ...ordenavel("nosso"), largura: "8rem", celula: (l) => <Realce texto={l.nosso_numero} consulta={busca} /> },
+    { id: "nota", titulo: "Nota", ...ordenavel("nota"), largura: "6rem", celula: (l) => <Realce texto={l.nfe_referente} consulta={busca} /> },
     { id: "anexos", titulo: "Anexos", largura: "9rem", celula: (l) => anexos(l) },
     { id: "enviado", titulo: "Enviado", largura: "8rem", celula: (l) => enviadoEm(l.enviado_em) },
   ];
@@ -391,7 +396,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
       {menu && <Menu acoes={[...acoesLinha, ...mais]} posicao={menu} aoFechar={() => setMenu(null)} />}
       {envio && (
         <Enviar boleto={envio} abrir={abrir} aoFechar={() => { setEnvio(null); recarregar(); }}
-          aoEnviado={(para) => { avisar(`Boleto de ${envio.nome} enviado para ${juntar(para)}.`); setEnvio(null); recarregar(); atualizarInicio(); }} />
+          aoEnviado={(para) => { avisar(`Boleto de ${envio.nome} enviado para ${juntar(para)}.`, { acoes: [{ rotulo: "Ver enviados", aoClicar: () => abrir("enviar-notas", "enviados") }] }); setEnvio(null); recarregar(); atualizarInicio(); }} />
       )}
       <Confirmar
         aberto={confirmar?.tipo === "excluir"}

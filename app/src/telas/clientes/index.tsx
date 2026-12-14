@@ -190,7 +190,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
         acoes: [
           { rotulo: "Abrir", aoClicar: () => abrirArquivo(caminho).catch(avisarErro) },
           { rotulo: "Imprimir", aoClicar: () => cl("imprimir", { caminho }).then(() => avisar("Ficha enviada para a impressora."), (e) => avisarErro(e)) },
-          { rotulo: "Mostrar na pasta", aoClicar: () => mostrarNaPasta(caminho).catch(avisarErro) },
+          { rotulo: "Mostrar na pasta", dica: caminho, aoClicar: () => mostrarNaPasta(caminho).catch(avisarErro) },
         ],
       });
     } catch (e) {
@@ -276,11 +276,18 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
   });
 
   // ——— Tabela ———
-  const seta = (col: string) => (ORDENS[ordem].coluna === col ? (desc ? " ↓" : " ↑") : "");
+  // Título da coluna ordena; clicar de novo inverte (o 'Ordenar por' continua como alternativa).
+  const ordenavel = (col: string) => {
+    const k = Object.keys(ORDENS).find((o) => ORDENS[o].coluna === col)!;
+    return {
+      ordem: k === ordem ? (desc ? "descending" : "ascending") : "none",
+      aoOrdenar: () => { if (k === ordem) setDesc(!desc); else { setOrdem(k); setDesc(false); } },
+    } as const;
+  };
   const colunas: Coluna<Cliente>[] = [
-    { id: "codigo", titulo: "Código" + seta("codigo"), largura: "6.5rem", celula: (c) => <Realce texto={c.codigo} consulta={busca} /> },
+    { id: "codigo", titulo: "Código", ...ordenavel("codigo"), largura: "6.5rem", celula: (c) => <Realce texto={c.codigo} consulta={busca} /> },
     {
-      id: "razao", titulo: "Razão social" + seta("razao"),
+      id: "razao", titulo: "Razão social", ...ordenavel("razao"),
       celula: (c) => (
         <>
           <Realce texto={c.razao_social} consulta={busca} />
@@ -289,8 +296,8 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
       ),
     },
     { id: "doc", titulo: "CPF/CNPJ", largura: "12rem", celula: (c) => <Realce texto={documento(docDe(c))} consulta={busca} /> },
-    { id: "cidade", titulo: "Cidade" + seta("cidade"), largura: "12rem", celula: (c) => <Realce texto={[c.cidade, c.uf].filter(Boolean).join(" / ")} consulta={busca} /> },
-    { id: "rep", titulo: "Representante" + seta("rep"), largura: "11rem", celula: (c) => <Realce texto={nomeRep(c)} consulta={busca} /> },
+    { id: "cidade", titulo: "Cidade", ...ordenavel("cidade"), largura: "12rem", celula: (c) => <Realce texto={[c.cidade, c.uf].filter(Boolean).join(" / ")} consulta={busca} /> },
+    { id: "rep", titulo: "Representante", ...ordenavel("rep"), largura: "11rem", celula: (c) => <Realce texto={nomeRep(c)} consulta={busca} /> },
     {
       id: "situacao", titulo: "Situação", largura: "10rem",
       celula: (c) => (

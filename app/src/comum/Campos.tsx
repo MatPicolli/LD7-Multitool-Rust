@@ -212,7 +212,7 @@ export function CampoSenha({ valor, aoMudar, guardada, ...b }: Base & { valor: s
 }
 
 /** Pasta escolhida pelo diálogo do Windows: caminho, 'Escolher pasta', 'Abrir pasta' e aviso se ela não existe. */
-export function CampoPasta({ valor, aoMudar, ...b }: Base & { valor: string; aoMudar: (v: string) => void }) {
+export function CampoPasta({ valor, aoMudar, tituloDialogo, ...b }: Base & { valor: string; aoMudar: (v: string) => void; tituloDialogo?: string }) {
   const [existe, setExiste] = useState(true);
   useEffect(() => {
     if (valor) pastaExiste(valor).then(setExiste).catch(() => setExiste(false));
@@ -226,7 +226,7 @@ export function CampoPasta({ valor, aoMudar, ...b }: Base & { valor: string; aoM
             <input {...a} readOnly value={valor} placeholder="Nenhuma pasta escolhida" />
           </span>
           <Button variant="soft" size="sm" disabled={b.desabilitado} onClick={async () => {
-            const p = await escolherPasta(b.rotulo, valor);
+            const p = await escolherPasta(tituloDialogo ?? b.rotulo, valor);
             if (p) aoMudar(p);
           }}>Escolher pasta</Button>
           {valor && existe && <Button variant="soft" size="sm" title={valor} onClick={() => mostrarNaPasta(valor)}>Abrir pasta</Button>}

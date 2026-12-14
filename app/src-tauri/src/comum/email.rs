@@ -129,17 +129,6 @@ fn traduzir_smtp(e: &lettre::transport::smtp::Error) -> String {
     com_detalhes(frase, &e.to_string())
 }
 
-/// Grava no histórico de enviados (HistoricoEmailRepository.cs; data ISO com fuso, que o DateTime.Parse do antigo lê).
-pub fn registrar_envio(con: &Connection, para: &[String], assunto: &str, anexos: usize) -> Result<(), String> {
-    let agora = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%.6f%:z").to_string();
-    con.execute(
-        "INSERT INTO historico_email (enviado_em, para, assunto, anexos) VALUES (?1, ?2, ?3, ?4)",
-        rusqlite::params![agora, para.join("; "), assunto, anexos as i64],
-    )
-    .map(|_| ())
-    .map_err(|e| e.to_string())
-}
-
 /// Sessão IMAP (bloqueia). `ssl` = TLS desde a conexão; sem `ssl`, STARTTLS quando o servidor
 /// oferece, senão texto puro (como o StartTlsWhenAvailable do MailKit em ColetorEmail.cs).
 /// Só leia: use `examine` (não `select`) e `BODY.PEEK[]` — o programa nunca altera a caixa.
@@ -280,8 +269,5 @@ mod testes {
         c.salvar(&con, None).unwrap();
         let lida = ContaEnvio::carregar(&con);
         assert_eq!((lida.servidor.as_str(), lida.senha.as_str(), lida.senha_ilegivel), ("smtp.exemplo.com", "s3nha", false));
-        registrar_envio(&con, &["a@b.c".into(), "d@e.f".into()], "Assunto", 2).unwrap();
-        let para: String = con.query_row("SELECT para FROM historico_email", [], |r| r.get(0)).unwrap();
-        assert_eq!(para, "a@b.c; d@e.f");
     }
 }

@@ -355,20 +355,17 @@ pub struct Pastas {
     pub boletos: String,
     pub notas: String,
     /// As duas chaves antigas preenchidas com pastas diferentes: (importação, Enviar notas).
-    /// A tela pergunta qual usar (6.1 regra 14); até lá vale a da importação (regra 20).
+    /// A tela pergunta qual usar (6.1 regra 14); até lá vale a do Enviar notas, nos dois módulos.
     pub conflito: Option<(String, String)>,
 }
 
 pub fn pastas(con: &Connection) -> Pastas {
-    let importacao = config::obter(con, "boletos_pasta_pdfs").trim().to_string();
-    let envio = config::obter(con, "autoemail_pasta_boletos").trim().to_string();
-    let igual = |a: &str, b: &str| a.trim_end_matches(['\\', '/']).to_lowercase() == b.trim_end_matches(['\\', '/']).to_lowercase();
-    let conflito = (!importacao.is_empty() && !envio.is_empty() && !igual(&importacao, &envio)).then(|| (importacao.clone(), envio.clone()));
+    // Uma regra só com o Enviar notas (Q-G1): mesma pasta e mesma checagem de conflito.
+    use crate::modulos::enviar_notas;
     Pastas {
-        // Mesma precedência do Enviar notas, para os dois módulos usarem a mesma pasta até o conflito ser resolvido.
-        boletos: if envio.is_empty() { importacao } else { envio },
+        boletos: enviar_notas::pasta_boletos(con).trim().to_string(),
         notas: config::obter(con, "autoemail_pasta_nfe").trim().to_string(),
-        conflito,
+        conflito: enviar_notas::conflito(con).map(|(envio, importacao)| (importacao, envio)),
     }
 }
 

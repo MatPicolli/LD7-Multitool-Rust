@@ -297,9 +297,14 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
     F5: () => { carregar(); },
   });
 
+  // Título da coluna ordena; clicar de novo inverte. 'Mês da conta' e 'Vencimento' ordenam pelo vencimento (regra 25).
+  const ordenavel = (k: string) => ({
+    ordem: k === ordem ? (desc ? "descending" : "ascending") : "none",
+    aoOrdenar: () => { if (k === ordem) setDesc(!desc); else { setOrdem(k); setDesc(false); } },
+  } as const);
   const colunas: Coluna<Linha>[] = [
     {
-      id: "nome", titulo: "Item",
+      id: "nome", titulo: "Item", ...ordenavel("nome"),
       celula: (l) => (
         <span>
           <Realce texto={l.nome} consulta={busca} />
@@ -307,11 +312,11 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
         </span>
       ),
     },
-    { id: "mes", titulo: "Mês da conta", largura: "8rem", celula: (l) => l.contas[0]?.mes || "—" },
-    { id: "venc", titulo: "Vencimento", largura: "8rem", celula: (l) => (l.contas[0] ? isoParaBr(l.contas[0].vencimento) : "—") },
-    { id: "valor", titulo: "Valor", largura: "8rem", alinhar: "fim", celula: (l) => (l.contas[0] ? reais(l.contas[0].valor) : "—") },
-    { id: "situacao", titulo: "Situação", largura: "12rem", celula: (l) => <Situacao tom={l.situacao.tom}>{l.situacao.texto}</Situacao> },
-    { id: "como", titulo: "Como chega", largura: "13rem", celula: (l) => comoChega(l) },
+    { id: "mes", titulo: "Mês da conta", ...ordenavel("vencimento"), largura: "8rem", celula: (l) => l.contas[0]?.mes || "—" },
+    { id: "venc", titulo: "Vencimento", ...ordenavel("vencimento"), largura: "8rem", celula: (l) => (l.contas[0] ? isoParaBr(l.contas[0].vencimento) : "—") },
+    { id: "valor", titulo: "Valor", ...ordenavel("valor"), largura: "8rem", alinhar: "fim", celula: (l) => (l.contas[0] ? reais(l.contas[0].valor) : "—") },
+    { id: "situacao", titulo: "Situação", ...ordenavel("situacao"), largura: "12rem", celula: (l) => <Situacao tom={l.situacao.tom}>{l.situacao.texto}</Situacao> },
+    { id: "como", titulo: "Como chega", ...ordenavel("como"), largura: "13rem", celula: (l) => comoChega(l) },
   ];
   const colunasConta: Coluna<Conta>[] = [
     { id: "mes", titulo: "Mês da conta", largura: "8rem", celula: (c) => c.mes },

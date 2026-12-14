@@ -81,6 +81,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
     else if (filtro === "nao-enviadas" || filtro === "repetidos") { setAba("contatos"); setBusca(""); setSo(filtro); }
     else if (filtro === "sem-contato") { setAba("contatos"); abrirSemContato(); }
     else if (filtro === "falhas") { setSituacaoEnviados("falhou"); setAba("enviados"); }
+    else if (filtro === "enviados") { setSituacaoEnviados(""); setAba("enviados"); }
   }, [filtro, pedido]);
 
   const pedirExclusao = (id: number) => en<Detalhe>("contato", { id }).then(setExcluir).catch(avisarErro);

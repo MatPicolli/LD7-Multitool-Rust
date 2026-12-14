@@ -34,6 +34,9 @@ summary:focus-visible { outline: none; box-shadow: var(--focus-ring); border-rad
 .tabela th { position: sticky; top: 0; z-index: 1; background: var(--surface-sunken); text-align: left; font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-muted); padding: var(--space-3) var(--space-4); }
 .tabela td { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--field-line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tabela .alinhar-fim { text-align: right; }
+.tabela-ordenar { all: unset; cursor: pointer; border-radius: var(--radius-xs); }
+.tabela-ordenar:hover { color: var(--ink); }
+.tabela-ordenar:focus-visible { box-shadow: var(--focus-ring); }
 .tabela .alinhar-centro { text-align: center; }
 .tabela-marca { width: 3rem; text-align: center; }
 .tabela-marca input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
