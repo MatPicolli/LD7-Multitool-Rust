@@ -80,6 +80,8 @@ export default function Importar({ ativo, reimportar, iniciais, aoVoltar, aoImpo
   useEffect(() => {
     if (!iniciais) comecar();
   }, []);
+  // A tela fica montada: ao voltar de Ajustes com a pasta escolhida, confere de novo (regra 14).
+  useEffect(() => { if (ativo && fase === "conflito") comecar(); }, [ativo]);
 
   async function escolher() {
     const p = await escolherPasta("De qual pasta vêm os PDFs dos boletos?", pastas?.boletos);

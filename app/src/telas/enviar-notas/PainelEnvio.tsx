@@ -83,6 +83,8 @@ export default function PainelEnvio({ id, rascunho, conta, ativo, aoConfigurar, 
     }
   };
   useEffect(() => { carregar(); }, [id, rascunho]);
+  // A tela fica montada: ao voltar de Ajustes com a pasta escolhida, procura o boleto de novo (regra 14).
+  useEffect(() => { if (ativo && d?.boletos.situacao === "conflito") carregar(true); }, [ativo]);
 
   const algumAvulso = avulsos.some((a) => a.marcado);
   useEffect(() => {
