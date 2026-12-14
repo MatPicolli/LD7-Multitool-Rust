@@ -1,7 +1,7 @@
-import { useEffect, useId, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Button, Checkbox } from "../relevo";
 import { escolherPasta, mostrarNaPasta, pastaExiste } from "./api";
-import { brParaIso, hojeIso, isoParaBr, lerDinheiro, numero } from "./formato";
+import { brParaIso, hojeIso, mascararData, isoParaBr, lerDinheiro, numero } from "./formato";
 
 // Validação (spec 5.2): o módulo valida ao sair do campo e ao salvar e passa a frase em `erro`;
 // a mensagem fica embaixo do campo, ligada por aria-describedby. Ao salvar com erro, chame
@@ -69,8 +69,12 @@ export function CampoTexto({ valor, aoMudar, tipo = "text", maximo, placeholder,
  */
 export function CampoData({ valor, aoMudar, sugerirHoje, ...b }: Base & { valor: string; aoMudar: (iso: string | null) => void; sugerirHoje?: boolean }) {
   const [texto, setTexto] = useState(isoParaBr(valor));
+  // O que este campo mandou por último: a volta dele não pode apagar o que a pessoa ainda está
+  // digitando ("02/05/20" é data válida; no "202" seguinte a tela recebe vazio e voltava apagando).
+  const emitido = useRef<string | null>(null);
   useEffect(() => {
-    // Mudança vinda de fora (registro trocado): reflete; enquanto a pessoa digita, o texto dela manda.
+    if (valor === emitido.current) return;
+    // Mudança vinda de fora (registro trocado, 'Hoje', data clicada na foto): reflete.
     if (brParaIso(texto) !== valor && !(valor === "" && texto.trim() === "")) setTexto(isoParaBr(valor));
   }, [valor]);
   const hoje = hojeIso();
@@ -80,11 +84,14 @@ export function CampoData({ valor, aoMudar, sugerirHoje, ...b }: Base & { valor:
       {(a) => (
         <span className="campo-linha">
           <span className="rv-field rv-field-outline campo-data">
-            <input {...a} inputMode="numeric" placeholder="dd/mm/aaaa" value={texto} disabled={b.desabilitado}
+            <input {...a} inputMode="numeric" placeholder="dd/mm/aaaa" maxLength={10} value={texto} disabled={b.desabilitado}
               onChange={(e) => {
-                setTexto(e.target.value);
-                const t = e.target.value.trim();
-                aoMudar(t === "" ? "" : brParaIso(t));
+                // Apagando, o texto fica como a pessoa deixou; digitando, as barras entram sozinhas.
+                const novo = e.target.value.length < texto.length ? e.target.value : mascararData(e.target.value);
+                setTexto(novo);
+                const v = novo.trim() === "" ? "" : brParaIso(novo);
+                emitido.current = v ?? "";
+                aoMudar(v);
               }}
               onBlur={() => {
                 const iso = brParaIso(texto);

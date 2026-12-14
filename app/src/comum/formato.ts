@@ -88,6 +88,26 @@ export function brParaIso(texto: string): string | null {
   return `${a}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
+/**
+ * Põe as barras enquanto a pessoa digita: "02052026" e "2/5/2026" viram "02/05/2026".
+ * Barra digitada depois de um dígito só completa com zero. Texto ISO colado passa intacto.
+ */
+export function mascararData(texto: string): string {
+  if (/^\d{4}-/.test(texto.trim())) return texto;
+  const seg = [""];
+  for (const c of texto) {
+    const i = seg.length - 1;
+    if (/\d/.test(c)) {
+      if (i < 2 && seg[i].length === 2) seg.push(c);
+      else if (seg[i].length < (i < 2 ? 2 : 4)) seg[i] += c;
+    } else if (seg[i] !== "" && i < 2) {
+      if (seg[i].length === 1) seg[i] = "0" + seg[i];
+      seg.push("");
+    }
+  }
+  return seg.join("/");
+}
+
 /** Dias de `de` até `ate` (ISO). */
 export function diasEntre(de: string, ate: string): number {
   const ms = (s: string) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
