@@ -1,0 +1,46 @@
+// Respostas do despachante `notas_compra` (src-tauri/src/modulos/notas_compra/mod.rs).
+
+/** Chave salva com o caminho da pasta das notas (regra 12). */
+export const CHAVE_RAIZ = "notasentrada_pasta_raiz";
+
+/** Nome real da pasta de fotos novas no disco (regra 2); na tela ela se chama 'Fotos novas'. */
+export const PASTA_FOTOS_NOVAS = "---------- PARA SEPARAR";
+
+export interface Foto {
+  caminho: string;
+  nome: string;
+  modificado: number;
+}
+
+export interface Estado {
+  raiz: string;
+  situacao: "sem-pasta" | "fora-do-ar" | "sem-fotos-novas" | "pronta";
+  fotos: Foto[];
+  outros: string[];
+  fornecedores: string[];
+}
+
+export interface NotaExistente {
+  base: string;
+  rotulo: string;
+  paginas: number;
+  primeira: string | null;
+  conflito: boolean;
+  caminho: string;
+}
+
+export interface Previa {
+  fornecedor: { nome: string; novo: boolean; trocado: boolean } | null;
+  erro_fornecedor: string | null;
+  parecidos: string[];
+  ano: string;
+  notas: NotaExistente[];
+}
+
+export type Modo = { tipo: "nova" } | { tipo: "outra" } | { tipo: "juntar"; base: string };
+
+export interface Guardado {
+  texto: string;
+  destino: string;
+  feito: unknown;
+}
