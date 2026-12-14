@@ -519,6 +519,10 @@ pub async fn clientes(_app: tauri::AppHandle, acao: String, args: Value) -> Resu
             let caminho: PathBuf = arg(&args, "caminho")?;
             json(db::no_banco(move |con| importar::importar(con, &caminho)).await?)
         }
+        "desfazer_importacao" => {
+            let imp: importar::Resultado = arg(&args, "importacao")?;
+            json(db::no_banco(move |con| importar::desfazer(con, &imp)).await?)
+        }
         _ => Err(desconhecida("Clientes", &acao)),
     }
 }

@@ -19,6 +19,10 @@ export function FormRepresentante({ inicial, lista, aoSalvo, aoVoltar }: {
   const [erro, setErro] = useState<string | null>(null);
   const [repetido, setRepetido] = useState(false);
   const [falha, setFalha] = useState<unknown>(null);
+  const [descartar, setDescartar] = useState(false);
+  // Spec 4.2: Esc e 'Voltar' só perguntam se algo mudou de fato.
+  const [base] = useState(() => JSON.stringify(inicial ?? VAZIO));
+  const voltar = () => (JSON.stringify(r) !== base ? setDescartar(true) : aoVoltar());
   const caixa = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // O diálogo põe o foco em 'Voltar'; aqui o foco vai para o nome, que é o que se digita.
@@ -46,23 +50,29 @@ export function FormRepresentante({ inicial, lista, aoSalvo, aoVoltar }: {
   const campo = (k: keyof Representante) => ({ valor: String(r[k]), aoMudar: (v: string) => { setR({ ...r, [k]: v }); setRepetido(false); } });
 
   return (
-    <Dialogo aberto titulo={inicial ? `Editar ${inicial.nome}` : "Cadastrar representante"} aoVoltar={aoVoltar}
-      acoes={<Button variant="primary" size="sm" title="Ctrl+S ou F8" onClick={() => salvar()}>Salvar</Button>}>
-      <div ref={caixa}>
-        <Formulario rotulo="Representante" aoSalvar={() => salvar()} aoVoltar={aoVoltar}>
-          <CampoTexto rotulo="Nome" obrigatorio erro={erro} {...campo("nome")} aoSair={() => setErro(r.nome.trim() ? null : "Preencha o nome para salvar.")} />
-          <CampoTexto rotulo="E-mail" tipo="email" {...campo("email")} />
-          <CampoTexto rotulo="Telefone" tipo="tel" {...campo("telefone1")} />
-          <CampoTexto rotulo="Outro telefone" tipo="tel" {...campo("telefone2")} />
-        </Formulario>
-      </div>
-      {repetido && (
-        <Alert tone="warning" title="Já existe um representante com esse nome. Salvar mesmo assim?">
-          <Button variant="soft" size="sm" onClick={() => salvar(true)}>Salvar mesmo assim</Button>
-        </Alert>
-      )}
-      {falha !== null && <MensagemErro erro={falha} preservado="O que você digitou foi mantido." />}
-    </Dialogo>
+    <>
+      <Dialogo aberto titulo={inicial ? `Editar ${inicial.nome}` : "Cadastrar representante"} aoVoltar={voltar}
+        acoes={<Button variant="primary" size="sm" title="Ctrl+S ou F8" onClick={() => salvar()}>Salvar</Button>}>
+        <div ref={caixa}>
+          <Formulario rotulo="Representante" aoSalvar={() => salvar()} aoVoltar={voltar}>
+            <CampoTexto rotulo="Nome" obrigatorio erro={erro} {...campo("nome")} aoSair={() => setErro(r.nome.trim() ? null : "Preencha o nome para salvar.")} />
+            <CampoTexto rotulo="E-mail" tipo="email" {...campo("email")} />
+            <CampoTexto rotulo="Telefone" tipo="tel" {...campo("telefone1")} />
+            <CampoTexto rotulo="Outro telefone" tipo="tel" {...campo("telefone2")} />
+          </Formulario>
+        </div>
+        {repetido && (
+          <Alert tone="warning" title="Já existe um representante com esse nome. Salvar mesmo assim?">
+            <Button variant="soft" size="sm" onClick={() => salvar(true)}>Salvar mesmo assim</Button>
+          </Alert>
+        )}
+        {falha !== null && <MensagemErro erro={falha} preservado="O que você digitou foi mantido." />}
+      </Dialogo>
+      <Confirmar aberto={descartar} titulo={inicial ? "Descartar as alterações deste representante?" : "Descartar o que foi digitado?"} perigo="Descartar alterações"
+        aoConfirmar={() => { setDescartar(false); aoVoltar(); }} aoVoltar={() => setDescartar(false)}>
+        <p>O que você digitou ainda não foi salvo e vai se perder.</p>
+      </Confirmar>
+    </>
   );
 }
 

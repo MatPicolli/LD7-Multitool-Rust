@@ -4,11 +4,12 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    hash::{DefaultHasher, Hash, Hasher},
     path::Path,
 };
 
-use rusqlite::{Connection, params};
-use serde::Serialize;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 
 use super::{codigos_ocupados, dono_do_documento, menor_livre, valor_numerico};
 use crate::comum::{
@@ -80,11 +81,14 @@ pub struct Previa {
     pub resumo: String,
 }
 
-#[derive(Serialize, Debug)]
+/// A tela devolve este resultado inteiro no 'Desfazer' da importação.
+#[derive(Serialize, Deserialize, Debug)]
 pub struct Resultado {
     pub clientes: Vec<i64>,
     pub representantes: Vec<i64>,
     pub resumo: String,
+    /// Retrato de cada linha logo depois de gravada: os clientes, depois os representantes, na ordem acima.
+    pub retratos: Vec<String>,
 }
 
 struct Candidato {
@@ -105,7 +109,7 @@ pub fn importar(con: &Connection, caminho: &Path) -> Result<Resultado, String> {
     let mut ocupados = codigos_ocupados(&tx)?;
     ocupados.extend(candidatos.iter().filter_map(|c| valor_numerico(&c.c[CODIGO])));
     let mut reps = representantes_por_nome(&tx)?;
-    let mut r = Resultado { clientes: Vec::new(), representantes: Vec::new(), resumo: String::new() };
+    let mut r = Resultado { clientes: Vec::new(), representantes: Vec::new(), resumo: String::new(), retratos: Vec::new() };
     for cand in candidatos.iter().filter(|c| c.importavel) {
         let c = &cand.c;
         let codigo = match c[CODIGO].as_str() {
@@ -147,6 +151,9 @@ pub fn importar(con: &Connection, caminho: &Path) -> Result<Resultado, String> {
             .map_err(falhou)?;
         r.clientes.push(id);
     }
+    for (tabela, id) in r.clientes.iter().map(|id| ("clientes", id)).chain(r.representantes.iter().map(|id| ("representantes", id))) {
+        r.retratos.push(retrato(&tx, tabela, *id)?.unwrap_or_default());
+    }
     tx.commit().map_err(falhou)?;
     let nao = candidatos.len() - r.clientes.len();
     let mut t = format!("Importação concluída: {} novos.", plural(r.clientes.len() as i64, "cliente", "clientes"));
@@ -163,6 +170,69 @@ pub fn importar(con: &Connection, caminho: &Path) -> Result<Resultado, String> {
     r.resumo = t;
     debug_assert_eq!(r.clientes.len(), previa.importaveis);
     Ok(r)
+}
+
+/// Resumo de todas as colunas da linha (None se ela não existe mais). Muda se alguém mexer nela,
+/// inclusive mandar para a Lixeira.
+fn retrato(con: &Connection, tabela: &str, id: i64) -> Result<Option<String>, String> {
+    let mut st = con.prepare(&format!("SELECT * FROM {tabela} WHERE id = ?1")).map_err(|e| e.to_string())?;
+    let colunas = st.column_count();
+    st.query_row([id], |l| {
+        let mut h = DefaultHasher::new();
+        for i in 0..colunas {
+            format!("{:?}", l.get_ref(i)?).hash(&mut h);
+        }
+        Ok(format!("{:016x}", h.finish()))
+    })
+    .optional()
+    .map_err(|e| e.to_string())
+}
+
+/// 'Desfazer' da importação: apaga de vez o que ela criou e ninguém mexeu depois (PADROES.md, exceção ao
+/// "nunca DELETE"). Na Lixeira, os códigos ficariam ocupados por 30 dias e o arquivo corrigido não entraria.
+/// Nenhuma tabela aponta para clientes (comissões guardam o nome em texto); representante só sai se nenhum
+/// cliente que ficou o usa. Devolve "" se apagou tudo, ou a frase dizendo o que ficou e por quê.
+pub fn desfazer(con: &Connection, imp: &Resultado) -> Result<String, String> {
+    let tx = con.unchecked_transaction().map_err(|e| e.to_string())?;
+    let falhou = |e: rusqlite::Error| erro::com_detalhes("Não consegui desfazer a importação. Nada foi apagado.", &e.to_string());
+    let mut retratos = imp.retratos.iter();
+    let mut ficaram = 0;
+    for id in &imp.clientes {
+        let antes = retratos.next();
+        match retrato(&tx, "clientes", *id)? {
+            Some(agora) if Some(&agora) == antes => {
+                tx.execute("DELETE FROM clientes WHERE id = ?1", [id]).map_err(falhou)?;
+            }
+            Some(_) => ficaram += 1,
+            None => {}
+        }
+    }
+    let mut reps_ficaram = 0;
+    for id in &imp.representantes {
+        let antes = retratos.next();
+        let igual = retrato(&tx, "representantes", *id)?.as_ref() == antes;
+        let usado: bool = tx.query_row("SELECT EXISTS (SELECT 1 FROM clientes WHERE representante_id = ?1)", [id], |l| l.get(0)).map_err(falhou)?;
+        if igual && !usado {
+            tx.execute("DELETE FROM representantes WHERE id = ?1", [id]).map_err(falhou)?;
+        } else {
+            reps_ficaram += 1;
+        }
+    }
+    tx.commit().map_err(falhou)?;
+    let mut partes = Vec::new();
+    if ficaram > 0 {
+        partes.push(format!("{} porque {} depois da importação.", plural(ficaram, "cliente ficou", "clientes ficaram"), if ficaram == 1 { "mudou" } else { "mudaram" }));
+    }
+    if reps_ficaram > 0 {
+        partes.push(format!(
+            "{} porque {} em uso ou {}.",
+            plural(reps_ficaram, "representante criado nela ficou", "representantes criados nela ficaram"),
+            if reps_ficaram == 1 { "está" } else { "estão" },
+            if reps_ficaram == 1 { "mudou" } else { "mudaram" }
+        ));
+    }
+    let t = if partes.is_empty() { String::new() } else { format!("Importação desfeita, mas {}", partes.join(" ")) };
+    Ok(t)
 }
 
 fn representantes_por_nome(con: &Connection) -> Result<HashMap<String, i64>, String> {
@@ -430,6 +500,34 @@ mod testes {
         let p = previa(&con, &caminho).unwrap();
         assert_eq!(p.importaveis, 1); // só a linha sem código, que sempre ganha código novo
         assert_eq!(p.linhas[1].situacao, "Já cadastrado (mesmo CPF/CNPJ do cliente 0000): será importado mesmo assim");
+        let _ = std::fs::remove_file(caminho);
+    }
+
+    #[test]
+    fn desfazer_apaga_de_vez_e_deixa_importar_de_novo() {
+        let con = db::banco_de_teste();
+        let (_, caminho) = csv(&con, "0101,Alfa,,,,,,,,,,,,,,,,Joao\n0202,Beta,,,,,,,,,,,,,,,,Joao\n".as_bytes());
+        let r = importar(&con, &caminho).unwrap();
+        assert_eq!((r.clientes.len(), r.representantes.len(), r.retratos.len()), (2, 1, 3));
+        // Ida e volta pela tela (JSON), como o 'Desfazer' faz.
+        let r: Resultado = serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
+        assert_eq!(desfazer(&con, &r).unwrap(), "");
+        let contar = |sql: &str| con.query_row(sql, [], |l| l.get::<_, i64>(0)).unwrap();
+        assert_eq!((contar("SELECT COUNT(*) FROM clientes"), contar("SELECT COUNT(*) FROM representantes")), (0, 0));
+        // O mesmo arquivo entra de novo: nada ficou ocupando os códigos.
+        assert_eq!(previa(&con, &caminho).unwrap().importaveis, 2);
+        let r = importar(&con, &caminho).unwrap();
+
+        // Mexido depois da importação fica, e o representante que ele usa também.
+        con.execute("UPDATE clientes SET telefone1 = '1133334444' WHERE id = ?1", [r.clientes[0]]).unwrap();
+        assert_eq!(
+            desfazer(&con, &r).unwrap(),
+            "Importação desfeita, mas 1 cliente ficou porque mudou depois da importação. 1 representante criado nela ficou porque está em uso ou mudou."
+        );
+        assert_eq!((contar("SELECT COUNT(*) FROM clientes"), contar("SELECT COUNT(*) FROM representantes")), (1, 1));
+        // Desfazer de novo não apaga o que ficou.
+        desfazer(&con, &r).unwrap();
+        assert_eq!(contar("SELECT COUNT(*) FROM clientes"), 1);
         let _ = std::fs::remove_file(caminho);
     }
 
