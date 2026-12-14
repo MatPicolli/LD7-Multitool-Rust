@@ -12,7 +12,7 @@ use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::DataWriter;
 
-use super::imagem;
+use super::{cnpj, imagem};
 use crate::comum::{datas, erro, texto};
 
 /// Palavra lida, com o retângulo em pixels da foto já na orientação do celular.
@@ -42,6 +42,11 @@ static DATA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d{1,2}) ?[./-] ?(
 /// Barra lida como '1' numa das duas posições: '27/0712026'.
 static BARRA_1: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d{2}[./-]\d{2})1(\d{4})|(\d{2})1(\d{2}[./-]\d{4})").unwrap());
 
+/// Confusões comuns do OCR em dígitos. Troca um caractere por um: as posições valem para o texto original.
+pub fn numeros(texto: &str) -> String {
+    texto.chars().map(|c| match c { 'O' | 'o' => '0', 'l' | 'I' | '|' => '1', c => c }).collect()
+}
+
 /// As datas válidas nas linhas lidas, a de emissão primeiro e as outras de cima para baixo.
 pub fn achar(linhas: &[Vec<Palavra>], largura: f32, altura: f32) -> Vec<DataNaFoto> {
     let mut achadas: Vec<(DataNaFoto, f32)> = Vec::new();
@@ -57,8 +62,7 @@ pub fn achar(linhas: &[Vec<Palavra>], largura: f32, altura: f32) -> Vec<DataNaFo
             trechos.push((frase.len(), frase.len() + p.texto.len(), p));
             frase.push_str(&p.texto);
         }
-        // Confusões comuns do OCR em dígitos. Troca um byte por um: as posições valem para a frase original.
-        let numeros: String = frase.chars().map(|c| match c { 'O' | 'o' => '0', 'l' | 'I' | '|' => '1', c => c }).collect();
+        let numeros = numeros(&frase);
         let numeros = BARRA_1.replace_all(&numeros, |c: &regex::Captures| match c.get(1) {
             Some(a) => format!("{}/{}", a.as_str(), &c[2]),
             None => format!("{}/{}", &c[3], &c[4]),
@@ -116,7 +120,14 @@ fn rotulos_perto(rotulos: &[&Palavra], x: f32, y: f32, w: f32, h: f32) -> f32 {
         .fold(f32::MAX, f32::min)
 }
 
-fn reconhecer(caminho: &Path) -> Result<Vec<DataNaFoto>, String> {
+/// O que a leitura de uma foto deu: as datas (caixas clicáveis) e a chave/CNPJs (fornecedor sugerido).
+#[derive(Clone, Default)]
+pub struct Lido {
+    pub datas: Vec<DataNaFoto>,
+    pub nota: cnpj::NotaLida,
+}
+
+fn reconhecer(caminho: &Path) -> Result<Lido, String> {
     let w = |e: windows::core::Error| e.to_string();
     let motor = OcrEngine::TryCreateFromUserProfileLanguages().or_else(|_| {
         // Sem pacote de OCR no idioma do Windows: qualquer idioma instalado lê dígitos.
@@ -140,28 +151,37 @@ fn reconhecer(caminho: &Path) -> Result<Vec<DataNaFoto>, String> {
         }
         linhas.push(palavras);
     }
-    Ok(achar(&linhas, largura as f32, altura as f32))
+    Ok(Lido { datas: achar(&linhas, largura as f32, altura as f32), nota: cnpj::ler(&linhas) })
 }
 
-type Feitas = HashMap<(PathBuf, SystemTime), Vec<DataNaFoto>>;
+type Feitas = HashMap<(PathBuf, SystemTime), Lido>;
 static FEITAS: LazyLock<Mutex<Feitas>> = LazyLock::new(Mutex::default);
 
+fn chave_cache(caminho: &Path) -> Option<(PathBuf, SystemTime)> {
+    Some((caminho.to_path_buf(), std::fs::metadata(caminho).and_then(|m| m.modified()).ok()?))
+}
+
+/// Só o que já está no cache (não lê a foto).
+pub fn ja_lido(caminho: &Path) -> Option<Lido> {
+    FEITAS.lock().unwrap_or_else(|e| e.into_inner()).get(&chave_cache(caminho)?).cloned()
+}
+
 /// Bloqueante. Guarda o resultado por foto e data de modificação: voltar à mesma foto não lê de novo.
-/// Sem OCR ou com falha, lista vazia (a tela só não mostra caixas) e o motivo vai para o registro de erros.
-pub fn datas_na_foto(caminho: &Path) -> Vec<DataNaFoto> {
-    let Ok(quando) = std::fs::metadata(caminho).and_then(|m| m.modified()) else { return Vec::new() };
-    let chave = (caminho.to_path_buf(), quando);
-    if let Some(d) = FEITAS.lock().unwrap_or_else(|e| e.into_inner()).get(&chave) {
-        return d.clone();
+/// Sem OCR ou com falha, nada achado (a tela só não mostra caixas nem sugestão) e o motivo vai para o registro de erros.
+pub fn ler(caminho: &Path) -> Lido {
+    let Some(chave) = chave_cache(caminho) else { return Lido::default() };
+    if let Some(l) = FEITAS.lock().unwrap_or_else(|e| e.into_inner()).get(&chave) {
+        return l.clone();
     }
+    // shortcut: a tela pede datas e fornecedor da mesma foto quase juntas e o OCR pode rodar duas vezes; trave por foto se pesar.
     match reconhecer(caminho) {
-        Ok(d) => {
-            FEITAS.lock().unwrap_or_else(|e| e.into_inner()).insert(chave, d.clone());
-            d
+        Ok(l) => {
+            FEITAS.lock().unwrap_or_else(|e| e.into_inner()).insert(chave, l.clone());
+            l
         }
         Err(e) => {
-            erro::registrar(&format!("Datas na foto {}: {e}", caminho.display()));
-            Vec::new()
+            erro::registrar(&format!("Leitura da foto {}: {e}", caminho.display()));
+            Lido::default()
         }
     }
 }
@@ -222,7 +242,7 @@ mod testes {
     fn ocr_na_foto() {
         let foto = std::env::var("LD7_TESTE_FOTO_NOTA").expect("informe LD7_TESTE_FOTO_NOTA");
         let inicio = std::time::Instant::now();
-        let r = reconhecer(Path::new(&foto)).unwrap();
+        let r = reconhecer(Path::new(&foto)).unwrap().datas;
         println!("{} ms", inicio.elapsed().as_millis());
         for d in &r {
             println!("{:<14} {} emissao={} ({:.3}, {:.3}, {:.3}, {:.3})", d.texto, d.iso, d.emissao, d.x, d.y, d.w, d.h);
@@ -232,5 +252,18 @@ mod testes {
         for v in ["2026-07-13", "2026-07-20", "2026-07-27"] {
             assert!(r.iter().any(|d| d.iso == v), "faltou {v}");
         }
+    }
+
+    /// Chave de acesso na foto de verdade. Os valores esperados vêm de fora (CNPJ não fica no código):
+    /// `LD7_TESTE_FOTO_NOTA=... LD7_TESTE_EMITENTE=<14 dígitos> LD7_TESTE_NUMERO=<nº da nota> cargo test -- --ignored chave_na_foto --nocapture`.
+    #[test]
+    #[ignore]
+    fn chave_na_foto() {
+        let foto = std::env::var("LD7_TESTE_FOTO_NOTA").expect("informe LD7_TESTE_FOTO_NOTA");
+        let n = reconhecer(Path::new(&foto)).unwrap().nota;
+        println!("{n:?}");
+        let c = n.chave.expect("chave de acesso válida");
+        assert_eq!(c.emitente, std::env::var("LD7_TESTE_EMITENTE").expect("informe LD7_TESTE_EMITENTE"));
+        assert_eq!(c.numero.to_string(), std::env::var("LD7_TESTE_NUMERO").expect("informe LD7_TESTE_NUMERO"));
     }
 }

@@ -2,10 +2,10 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Button, Card } from "../../relevo";
 import {
   Cabecalho, CampoData, abrirArquivo, Confirmar, Dialogo, EstadoVazio, MensagemErro, Pesquisa, Realce, Situacao,
-  casa, chamar, erroDe, escolherPasta, focarPrimeiroErro, hojeIso, isoParaBr, mostrarNaPasta, plural,
+  casa, chamar, documento, erroDe, escolherPasta, focarPrimeiroErro, hojeIso, isoParaBr, mostrarNaPasta, plural,
   salvarAjuste, useAtalhos, useAvisos, type PropsTela,
 } from "../../comum";
-import { CHAVE_RAIZ, PASTA_FOTOS_NOVAS, type Estado, type Foto, type Guardado, type Modo, type Previa } from "./tipos";
+import { CHAVE_RAIZ, PASTA_FOTOS_NOVAS, type Estado, type Foto, type Guardado, type Modo, type Previa, type Sugestao } from "./tipos";
 import { Visualizador } from "./Visualizador";
 import "./notas.css";
 
@@ -50,6 +50,11 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio, ma
   const minisRef = useRef(minis);
   minisRef.current = minis;
   const ocupadoRef = useRef(false);
+  const [sugestao, setSugestao] = useState<Sugestao | null>(null);
+  const fornecedorRef = useRef(fornecedor);
+  fornecedorRef.current = fornecedor;
+  // O que o programa pôs no campo sozinho; digitar ou escolher torna o valor da pessoa.
+  const preenchido = useRef<string | null>(null);
 
   const carregar = useCallback(async () => {
     if (ocupadoRef.current) return;
@@ -120,6 +125,29 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio, ma
     }, 250);
     return () => { vivo = false; clearTimeout(t); };
   }, [fornecedor, data, est?.raiz, est?.situacao, versao, avisarErro]);
+
+  // Fornecedor pelo CNPJ da página 1, em segundo plano. Só preenche o campo vazio; nunca guarda nada.
+  const primeira = marcadas[0];
+  useEffect(() => {
+    setSugestao(null);
+    // O que o programa preencheu era da página 1 anterior: sai junto. O que a pessoa escolheu fica.
+    if (preenchido.current !== null && fornecedorRef.current === preenchido.current) setFornecedor("");
+    preenchido.current = null;
+    if (!primeira) return;
+    let vivo = true;
+    chamar<Sugestao | null>("notas-compra", "sugerir", { caminho: primeira })
+      .then((s) => {
+        if (!vivo || !s) return;
+        setSugestao(s);
+        if (!fornecedorRef.current.trim()) {
+          preenchido.current = s.pasta;
+          setFornecedor(s.pasta);
+        }
+      })
+      // A sugestão é só uma ajuda: sem ela a pessoa escolhe como sempre (falha de leitura vai para o registro).
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [primeira]);
 
   const fotos = est?.fotos ?? [];
   const visiveis = useMemo(
@@ -386,9 +414,10 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio, ma
               )}
               <CampoFornecedor
                 valor={fornecedor}
-                aoMudar={setFornecedor}
+                aoMudar={(v) => { preenchido.current = null; setFornecedor(v); }}
                 fornecedores={est.fornecedores}
                 previa={previa}
+                sugestao={sugestao}
                 erro={previa?.erro_fornecedor ?? (mostrarErros && !fornecedor.trim() ? "Escolha o fornecedor da nota." : null)}
               />
               <CampoData rotulo="Data da nota" obrigatorio sugerirHoje valor={data ?? ""} aoMudar={setData} aoSair={() => setDataTocada(true)}
@@ -488,11 +517,12 @@ function Paginas({ marcadas, minis, mover, tirar, reordenar }: {
 }
 
 /** Fornecedor: sugestões em lista, sem completar dentro do texto (spec 6.6, passo 5). */
-function CampoFornecedor({ valor, aoMudar, fornecedores, previa, erro }: {
+function CampoFornecedor({ valor, aoMudar, fornecedores, previa, sugestao, erro }: {
   valor: string;
   aoMudar: (v: string) => void;
   fornecedores: string[];
   previa: Previa | null;
+  sugestao: Sugestao | null;
   erro: string | null;
 }) {
   const id = useId();
@@ -553,10 +583,23 @@ function CampoFornecedor({ valor, aoMudar, fornecedores, previa, erro }: {
           <p className="campo-dica"><Situacao tom="info" icone="plus">Fornecedor novo: a pasta será criada</Situacao></p>
         ) : null}
         {dica && !erro && <p className="campo-dica">{dica}</p>}
+        {sugestao && (
+          <p className="campo-dica nc-parecidos" aria-live="polite">
+            {mesmo(valor, sugestao.pasta)
+              ? `Sugerido pelo CNPJ ${documento(sugestao.cnpj)} · ${plural(sugestao.notas, "nota já guardada", "notas já guardadas")} em ${sugestao.pasta}.`
+              : `Esta nota parece ser de ${sugestao.pasta} (CNPJ ${documento(sugestao.cnpj)}).`}
+            {[sugestao.pasta, ...sugestao.outras].filter((p) => !mesmo(valor, p)).map((p) => (
+              <Button key={p} variant="soft" size="sm" onClick={() => escolher(p)}>Usar {p}</Button>
+            ))}
+          </p>
+        )}
       </div>
     </div>
   );
 }
+
+/** Mesmo fornecedor, como o disco do Windows compara (sem maiúsculas). */
+const mesmo = (digitado: string, pasta: string) => digitado.trim().toLowerCase() === pasta.toLowerCase();
 
 /** Miniatura avulsa (página 1 de uma nota já guardada). */
 function MiniaturaDe({ caminho }: { caminho: string }) {

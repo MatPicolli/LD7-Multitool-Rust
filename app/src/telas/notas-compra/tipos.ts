@@ -43,6 +43,15 @@ export interface Guardado {
   texto: string;
   destino: string;
   feito: unknown;
+  fornecedor: string;
+}
+
+/** Fornecedor sugerido pelo CNPJ da página 1 (cnpj.rs): a pasta mais recente e as outras em que já foi guardado. */
+export interface Sugestao {
+  cnpj: string;
+  pasta: string;
+  notas: number;
+  outras: string[];
 }
 
 /** Data achada na foto pelo OCR do Windows (ocr.rs). Retângulo de 0 a 1 da foto como exibida. */

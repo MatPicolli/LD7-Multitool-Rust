@@ -1,8 +1,10 @@
 //! Notas de compra. Regras: docs/ESPECIFICACAO-UX.md, 6.6 e capítulo 8. Guia: app/PADROES.md.
 //!
-//! Não usa tabela própria: tudo está no disco, debaixo de `notasentrada_pasta_raiz` (regra 12).
+//! As notas ficam no disco, debaixo de `notasentrada_pasta_raiz` (regra 12). A única tabela é a do
+//! fornecedor aprendido pelo CNPJ (`notas_compra_cnpj`, cnpj.rs).
 //! Filtros de abertura que a tela entende: `defeito` (só as fotos que não abrem).
 
+mod cnpj;
 mod imagem;
 mod ocr;
 mod separar;
@@ -24,8 +26,8 @@ pub const VERIFICA: bool = true;
 
 const CHAVE_RAIZ: &str = "notasentrada_pasta_raiz";
 
-pub fn migrar(_con: &Connection) -> Result<(), String> {
-    Ok(())
+pub fn migrar(con: &Connection) -> Result<(), String> {
+    cnpj::migrar(con)
 }
 
 pub fn pendencias(con: &Connection, _hoje: NaiveDate) -> Result<Vec<Pendencia>, String> {
@@ -157,6 +159,8 @@ struct Guardado {
     /// Para 'Abrir pasta': o arquivo (uma página) ou a pasta da nota.
     destino: String,
     feito: Feito,
+    /// Pasta do fornecedor como ficou no disco.
+    fornecedor: String,
 }
 
 fn guardar(raiz: &Path, digitado: &str, data: NaiveDate, fotos: &[PathBuf], modo: &Modo) -> Result<Guardado, String> {
@@ -175,11 +179,36 @@ fn guardar(raiz: &Path, digitado: &str, data: NaiveDate, fotos: &[PathBuf], modo
     } else {
         format!("Nota guardada: {}, {quando}, {paginas}.", f.nome)
     };
-    Ok(Guardado { texto, destino: plano.destino.display().to_string(), feito })
+    Ok(Guardado { texto, destino: plano.destino.display().to_string(), feito, fornecedor: f.nome })
 }
 
 fn data_da_nota(args: &Value) -> Result<NaiveDate, String> {
     datas::ler_iso(&arg::<String>(args, "data").unwrap_or_default()).ok_or_else(|| "Informe a data da nota.".to_string())
+}
+
+/// Depois de guardar, em segundo plano: lê a 1ª página (se a leitura de antes não terminou, lê no lugar
+/// novo) e aprende o CNPJ. Falha só vai para o registro: a nota já está guardada.
+fn aprender_depois(primeira: &Path, lida: Option<ocr::Lido>, g: &Guardado) {
+    let Some(destino) = g.feito.movimentos.iter().find(|(o, _)| o == primeira).map(|(_, d)| d.clone()) else { return };
+    let pasta = g.fornecedor.clone();
+    tauri::async_runtime::spawn(async move {
+        let d = destino.clone();
+        let r = match em_segundo_plano(move || Ok(lida.unwrap_or_else(|| ocr::ler(&d)).nota)).await {
+            Ok(nota) => {
+                db::no_banco(move |con| {
+                    let chave = destino.display().to_string();
+                    cnpj::aprender(con, &nota, &pasta, &chave)?;
+                    // 'Desfazer' clicado enquanto a foto era lida: a página já voltou, o aprendizado também sai.
+                    if destino.is_file() { Ok(()) } else { cnpj::esquecer(con, &[chave]) }
+                })
+                .await
+            }
+            Err(e) => Err(e),
+        };
+        if let Err(e) = r {
+            erro::registrar(&format!("Aprender o fornecedor pelo CNPJ: {e}"));
+        }
+    });
 }
 
 /// Disco e imagens fora da thread da tela.
@@ -214,7 +243,14 @@ pub async fn notas_compra(_app: tauri::AppHandle, acao: String, args: Value) -> 
         // { caminho } → datas que o OCR do Windows achou na foto (ocr.rs). Nunca falha: sem OCR, lista vazia.
         "datas_na_foto" => {
             let c: String = arg(&args, "caminho")?;
-            json(em_segundo_plano(move || Ok(ocr::datas_na_foto(Path::new(&c)))).await?)
+            json(em_segundo_plano(move || Ok(ocr::ler(Path::new(&c)).datas)).await?)
+        }
+        // { caminho } → Sugestao | null: a pasta em que o CNPJ desta foto já foi guardado (cnpj.rs). Só sugere.
+        "sugerir" => {
+            let c: String = arg(&args, "caminho")?;
+            let r = raiz().await?;
+            let (nota, existentes) = em_segundo_plano(move || Ok((ocr::ler(Path::new(&c)).nota, separar::fornecedores(Path::new(&r))))).await?;
+            json(db::no_banco(move |con| cnpj::sugerir(con, &nota, &existentes)).await?)
         }
         // { fornecedor, data } → o que 'Guardar nota' vai fazer, consultando o disco.
         "previa" => {
@@ -230,11 +266,30 @@ pub async fn notas_compra(_app: tauri::AppHandle, acao: String, args: Value) -> 
             let fotos: Vec<PathBuf> = arg(&args, "fotos")?;
             let modo: Modo = arg(&args, "modo")?;
             let r = raiz().await?;
-            json(em_segundo_plano(move || guardar(Path::new(&r), &digitado, data, &fotos, &modo)).await?)
+            // Página que entra numa nota já guardada não é uma nota nova: não conta para o CNPJ.
+            let primeira = fotos.first().filter(|_| !matches!(modo, Modo::Juntar(_))).cloned();
+            let p = primeira.clone();
+            let (g, lida) = em_segundo_plano(move || {
+                // A leitura em cache é pela foto onde está agora: pega antes de mover.
+                let lida = p.as_deref().and_then(ocr::ja_lido);
+                Ok((guardar(Path::new(&r), &digitado, data, &fotos, &modo)?, lida))
+            })
+            .await?;
+            if let Some(p) = primeira {
+                aprender_depois(&p, lida, &g);
+            }
+            json(g)
         }
         "desfazer" => {
             let feito: Feito = arg(&args, "feito")?;
-            json(em_segundo_plano(move || separar::desfazer(&feito)).await?)
+            let destinos: Vec<PathBuf> = feito.movimentos.iter().map(|(_, d)| d.clone()).collect();
+            let r = em_segundo_plano(move || separar::desfazer(&feito)).await;
+            // O que esta nota ensinou sai junto, só das páginas que de fato voltaram.
+            let voltaram: Vec<String> = destinos.iter().filter(|d| !d.exists()).map(|d| d.display().to_string()).collect();
+            if let Err(e) = db::no_banco(move |con| cnpj::esquecer(con, &voltaram)).await {
+                erro::registrar(&format!("Desfazer o fornecedor aprendido pelo CNPJ: {e}"));
+            }
+            json(r?)
         }
         _ => Err(desconhecida("Notas de compra", &acao)),
     }
