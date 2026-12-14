@@ -192,8 +192,9 @@ mod testes {
         .unwrap();
         let r = calcular(&con, NaiveDate::from_ymd_opt(2026, 12, 9).unwrap());
         assert!(r.falhas.is_empty(), "{:?}", r.falhas);
-        assert_eq!(r.pendencias.len(), 1);
-        assert_eq!(r.pendencias[0].filtro.as_deref(), Some("vencidos"));
+        // O boleto sem PDF também é pendência de Boletos (spec 3.2, "Boletos sem PDF").
+        let filtros: Vec<Option<&str>> = r.pendencias.iter().map(|p| p.filtro.as_deref()).collect();
+        assert_eq!(filtros, vec![Some("vencidos"), Some("sem-pdf")]);
         // Cada módulo liga VERIFICA ao ficar pronto: confere presença, não a lista exata.
         for m in ["enviar-notas", "boletos", "despesas", "notas-compra", "comissoes"] {
             assert!(r.verificados.contains(&m), "{m} fora de {:?}", r.verificados);
