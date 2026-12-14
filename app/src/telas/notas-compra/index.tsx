@@ -189,6 +189,8 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
       setMostrarErros(false);
       setDataTocada(false);
       setVersao((v) => v + 1);
+      // A foto aberta foi guardada: fecha o visor (senão ele reabriria sozinho se o Desfazer a devolver).
+      setVendo((v) => (v && marcadas.includes(v) ? null : v));
       avisar(g.texto, {
         desfazer: async () => {
           await chamar("notas-compra", "desfazer", { feito: g.feito });
@@ -202,6 +204,8 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
       atualizarInicio();
     } catch (e) {
       setErroGuardar(e);
+      // O disco pode ter mudado (outra nota guardada na mesma data): a prévia e a escolha são refeitas.
+      setVersao((v) => v + 1);
     } finally {
       ocupadoRef.current = false;
       setOcupado(false);

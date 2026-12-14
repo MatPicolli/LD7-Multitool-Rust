@@ -106,6 +106,17 @@ fn estado(raiz: String) -> Result<Estado, String> {
     Ok(e)
 }
 
+/// Cria só a pasta de fotos novas: se a pasta das notas sumiu (rede fora), falha em vez de recriá-la vazia.
+fn criar_pasta_fotos(raiz: &Path) -> Result<(), String> {
+    match std::fs::create_dir(raiz.join(PASTA_FOTOS_NOVAS)) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => Err(erro::com_detalhes(
+            &format!("Não deu para criar a pasta de fotos novas em \"{}\". Confira se o disco ou a rede está conectado e se a pasta aceita gravação.", raiz.display()),
+            &e.to_string(),
+        )),
+        _ => Ok(()),
+    }
+}
+
 async fn raiz() -> Result<String, String> {
     db::no_banco(|con| Ok(config::obter(con, CHAVE_RAIZ))).await
 }
@@ -188,12 +199,7 @@ pub async fn notas_compra(_app: tauri::AppHandle, acao: String, args: Value) -> 
         }
         "criar_pasta_fotos" => {
             let r: String = arg(&args, "raiz")?;
-            em_segundo_plano(move || {
-                std::fs::create_dir_all(Path::new(&r).join(PASTA_FOTOS_NOVAS)).map_err(|e| {
-                    erro::com_detalhes(&format!("Não deu para criar a pasta de fotos novas em \"{r}\". Confira se a pasta aceita gravação."), &e.to_string())
-                })
-            })
-            .await?;
+            em_segundo_plano(move || criar_pasta_fotos(Path::new(&r))).await?;
             json(())
         }
         "miniatura" => {
@@ -291,6 +297,18 @@ mod testes {
         std::fs::remove_dir_all(&raiz).unwrap();
         assert_eq!(estado(raiz.display().to_string()).unwrap().situacao, "fora-do-ar");
         assert_eq!(estado(String::new()).unwrap().situacao, "sem-pasta");
+    }
+
+    #[test]
+    fn criar_pasta_fotos_nao_recria_a_pasta_das_notas() {
+        let raiz = raiz_de_teste("criar");
+        assert!(criar_pasta_fotos(&raiz).is_err());
+        assert!(!raiz.exists());
+        std::fs::create_dir_all(&raiz).unwrap();
+        criar_pasta_fotos(&raiz).unwrap();
+        criar_pasta_fotos(&raiz).unwrap();
+        assert!(raiz.join(PASTA_FOTOS_NOVAS).is_dir());
+        std::fs::remove_dir_all(&raiz).unwrap();
     }
 
     #[test]

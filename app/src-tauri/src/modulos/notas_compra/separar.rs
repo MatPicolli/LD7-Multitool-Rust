@@ -69,8 +69,9 @@ pub fn listar_fotos(pasta: &Path) -> io::Result<(Vec<Foto>, Vec<String>)> {
             outros.push(nome(&p));
         }
     }
-    fotos.sort_by_key(|f| f.nome.to_lowercase());
-    outros.sort_by_key(|n| n.to_lowercase());
+    // Como o OrdinalIgnoreCase do C# (compara em maiúsculas): '_' fica depois das letras.
+    fotos.sort_by_key(|f| f.nome.to_uppercase());
+    outros.sort_by_key(|n| n.to_uppercase());
     Ok((fotos, outros))
 }
 
@@ -85,7 +86,7 @@ pub fn fornecedores(raiz: &Path) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default();
-    v.sort_by_key(|n| n.to_lowercase());
+    v.sort_by_key(|n| n.to_uppercase());
     v
 }
 
@@ -518,11 +519,12 @@ mod testes {
         let t = temporaria("r2");
         let novas = t.0.join(PASTA_FOTOS_NOVAS);
         std::fs::create_dir_all(novas.join("sub")).unwrap();
-        for n in ["b.JPG", "A.jpeg", "c.png", "sub/d.jpg", "C.jpg"] {
+        for n in ["b.JPG", "_z.jpg", "A.jpeg", "c.png", "sub/d.jpg", "C.jpg"] {
             std::fs::write(novas.join(n), "x").unwrap();
         }
         let (fotos, outros) = listar_fotos(&novas).unwrap();
-        assert_eq!(fotos.iter().map(|f| f.nome.as_str()).collect::<Vec<_>>(), ["A.jpeg", "b.JPG", "C.jpg"]);
+        // Como o OrdinalIgnoreCase do C#: '_' vem depois das letras.
+        assert_eq!(fotos.iter().map(|f| f.nome.as_str()).collect::<Vec<_>>(), ["A.jpeg", "b.JPG", "C.jpg", "_z.jpg"]);
         assert_eq!(outros, ["c.png"]);
     }
 
@@ -686,6 +688,17 @@ mod testes {
         std::fs::write(ano.join("05-03-2025 (02).jpg"), "x").unwrap();
         std::fs::write(ano.join("05-03-20250.jpg"), "x").unwrap();
         assert_eq!(notas_do_dia(&ano, data()).len(), 4);
+    }
+
+    #[test]
+    fn erros_comuns_do_windows_em_portugues() {
+        let pasta = Path::new(r"Y:\Notas");
+        let t = |c: i32| traduzir(&io::Error::from_raw_os_error(c), pasta);
+        assert_eq!(t(32), "O arquivo está aberto em outro programa. Feche e tente de novo.");
+        assert_eq!(t(112), "Não há espaço no disco para salvar.");
+        assert_eq!(t(5), "Sem permissão para gravar em \"Y:\\Notas\". Escolha outra pasta.");
+        assert_eq!(t(53), "A pasta \"Y:\\Notas\" não está acessível agora. Confira se o disco ou a rede está conectado.");
+        assert_eq!(t(1), "Não deu para mover as fotos.");
     }
 
     #[test]

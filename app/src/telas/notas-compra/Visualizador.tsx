@@ -162,6 +162,8 @@ export function Visualizador({ fotos, indice, pagina, proximaPagina, aoTrocar, a
             alt={`Foto ${foto.nome}`}
             draggable={false}
             onLoad={() => ajustar(0)}
+            // A leitura do arquivo dá certo mesmo com a foto estragada; quem descobre é o WebView.
+            onError={() => setErro("Não conseguimos mostrar esta foto. Ela pode estar danificada ou ter sido movida.")}
             style={{
               // Gira em volta do centro e põe o canto do retângulo já girado em (x, y).
               transform: `translate(${v.x + (t.w * v.z) / 2}px, ${v.y + (t.h * v.z) / 2}px) scale(${v.z}) rotate(${v.giro}deg) translate(-50%, -50%)`,
