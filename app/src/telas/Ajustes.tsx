@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button, Card, Tabs } from "../relevo";
 import { AJUSTES, GRUPOS, type ModuloComDados } from "../modulos";
-import { abrirArquivo, caminhoDados, caminhoRegistro, mostrarNaPasta, retomarParaComecar, useAvisos, type PropsTela } from "../comum";
+import { abrirArquivo, caminhoDados, caminhoRegistro, CampoSelecao, mostrarNaPasta, retomarParaComecar, useAvisos, type PropsTela } from "../comum";
+import { aplicarTamanho, TAMANHOS, tamanhoAtual } from "../tamanho";
 import { TELAS } from ".";
 import Lixeira from "./Lixeira";
 
@@ -44,6 +45,7 @@ function Geral({ atualizarInicio, abrirInicio }: { atualizarInicio: () => void; 
   const { avisar, avisarErro } = useAvisos();
   const [caminho, setCaminho] = useState("…");
   const [registro, setRegistro] = useState<string | null>(null);
+  const [tamanho, setTamanho] = useState(tamanhoAtual);
   useEffect(() => {
     caminhoDados().then(setCaminho).catch((e) => setCaminho(String(e)));
     caminhoRegistro().then(setRegistro).catch(() => {});
@@ -51,6 +53,10 @@ function Geral({ atualizarInicio, abrirInicio }: { atualizarInicio: () => void; 
 
   return (
     <div className="ajustes-grade">
+      <Card title="Tamanho da tela" subtitle="Diminua se tudo parecer grande demais, por exemplo com o Windows em 150%. Vale só para este computador.">
+        <CampoSelecao rotulo="Tamanho" valor={String(tamanho)} opcoes={TAMANHOS.map((t) => ({ valor: String(t), rotulo: t === 100 ? "100% (padrão)" : `${t}%` }))}
+          aoMudar={(v) => { setTamanho(Number(v)); aplicarTamanho(Number(v)); }} />
+      </Card>
       <Card
         title="Onde estão os dados"
         subtitle="Todos os cadastros ficam neste arquivo. Copiar a pasta do programa leva tudo junto."
