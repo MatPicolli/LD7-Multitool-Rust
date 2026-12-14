@@ -196,7 +196,7 @@ mod testes {
         let filtros: Vec<Option<&str>> = r.pendencias.iter().map(|p| p.filtro.as_deref()).collect();
         assert_eq!(filtros, vec![Some("vencidos"), Some("sem-pdf")]);
         // Cada módulo liga VERIFICA ao ficar pronto: confere presença, não a lista exata.
-        for m in ["enviar-notas", "boletos", "despesas", "notas-compra", "comissoes"] {
+        for m in ["enviar-notas", "boletos", "despesas", "notas-compra", "clientes", "comissoes"] {
             assert!(r.verificados.contains(&m), "{m} fora de {:?}", r.verificados);
         }
         let avisos: Vec<(&str, &str)> = r.avisos.iter().map(|a| (a.frase.as_str(), a.acao)).collect();
