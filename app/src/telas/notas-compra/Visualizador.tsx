@@ -152,15 +152,17 @@ export function Visualizador({ fotos, indice, pagina, proximaPagina, aoTrocar, a
         onPointerMove={(e) => {
           const a = arraste.current;
           if (!a) return;
-          arraste.current = { ...a, x: e.clientX, y: e.clientY };
+          // Passou de 5 px é arrasto: soltar de volta no mesmo lugar não escolhe a data.
+          const caixa = Math.abs(e.clientX - a.x0) + Math.abs(e.clientY - a.y0) < 5 ? a.caixa : -1;
+          arraste.current = { ...a, x: e.clientX, y: e.clientY, caixa };
           setV((s) => ({ ...s, x: s.x + e.clientX - a.x, y: s.y + e.clientY - a.y }));
         }}
-        onPointerUp={(e) => {
+        onPointerUp={() => {
           const a = arraste.current;
           arraste.current = null;
           // Só clique parado escolhe a data: começar o arraste numa caixa continua sendo arrasto.
           const d = a && datasFoto?.[a.caixa];
-          if (d && Math.abs(e.clientX - a.x0) + Math.abs(e.clientY - a.y0) < 5) aoEscolherData(d.iso);
+          if (d) aoEscolherData(d.iso);
         }}
       >
         {erro ? (

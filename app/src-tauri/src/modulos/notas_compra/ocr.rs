@@ -45,7 +45,8 @@ static BARRA_1: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d{2}[./-]\d{2}
 /// As datas válidas nas linhas lidas, a de emissão primeiro e as outras de cima para baixo.
 pub fn achar(linhas: &[Vec<Palavra>], largura: f32, altura: f32) -> Vec<DataNaFoto> {
     let mut achadas: Vec<(DataNaFoto, f32)> = Vec::new();
-    let mut rotulos: Vec<&Palavra> = Vec::new();
+    // Todos antes: o OCR pode pôr o rótulo numa linha que vem depois da data (colunas, rótulo à esquerda).
+    let rotulos: Vec<&Palavra> = linhas.iter().flatten().filter(|p| texto::chave(&p.texto).contains("emissao")).collect();
     for linha in linhas {
         let mut frase = String::new();
         let mut trechos = Vec::new();
@@ -55,9 +56,6 @@ pub fn achar(linhas: &[Vec<Palavra>], largura: f32, altura: f32) -> Vec<DataNaFo
             }
             trechos.push((frase.len(), frase.len() + p.texto.len(), p));
             frase.push_str(&p.texto);
-            if texto::chave(&p.texto).contains("emissao") {
-                rotulos.push(p);
-            }
         }
         // Confusões comuns do OCR em dígitos. Troca um byte por um: as posições valem para a frase original.
         let numeros: String = frase.chars().map(|c| match c { 'O' | 'o' => '0', 'l' | 'I' | '|' => '1', c => c }).collect();
@@ -212,6 +210,9 @@ mod testes {
     fn emissao_a_esquerda_na_mesma_linha() {
         let r = achar(&[vec![p("Emissão:", 0.0, 0.0), p("02/05/26", 90.0, 0.0), p("Vencimento", 200.0, 0.0), p("02/06/26", 310.0, 0.0)]], 400.0, 10.0);
         assert_eq!(r.iter().map(|d| (d.iso.as_str(), d.emissao)).collect::<Vec<_>>(), [("2026-05-02", true), ("2026-06-02", false)]);
+        // O OCR pode entregar o rótulo numa linha depois da data.
+        let r = achar(&[vec![p("02/05/26", 90.0, 0.0)], vec![p("Emissão:", 0.0, 0.0)]], 400.0, 10.0);
+        assert!(r[0].emissao);
         assert!(achar(&[vec![p("sem", 0.0, 0.0), p("datas", 50.0, 0.0)]], 100.0, 10.0).is_empty());
     }
 

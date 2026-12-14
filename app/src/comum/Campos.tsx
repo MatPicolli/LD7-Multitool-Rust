@@ -74,6 +74,8 @@ export function CampoData({ valor, aoMudar, sugerirHoje, ...b }: Base & { valor:
   const emitido = useRef<string | null>(null);
   useEffect(() => {
     if (valor === emitido.current) return;
+    // Esquece o que mandou: se a de fora voltar a ser igual, ainda precisa aparecer no campo.
+    emitido.current = null;
     // Mudança vinda de fora (registro trocado, 'Hoje', data clicada na foto): reflete.
     if (brParaIso(texto) !== valor && !(valor === "" && texto.trim() === "")) setTexto(isoParaBr(valor));
   }, [valor]);
