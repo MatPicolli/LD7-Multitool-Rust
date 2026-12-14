@@ -125,7 +125,8 @@ export function FormCliente({ inicial, ativo, representantes, recarregarReps, ao
       : `Este ${nomeDoc} já é do cliente ${conf.dono.codigo} · ${conf.dono.razao_social}. Não dá para cadastrar o mesmo ${nomeDoc} duas vezes.`
     : null;
 
-  const buscarCnpj = async (d = c.cnpj) => {
+  // Documento antigo pode estar gravado com pontuação: busca pelos dígitos.
+  const buscarCnpj = async (d = c.cnpj.replace(/\D/g, "")) => {
     if (d.length !== 14) {
       setConf({ digitos: d, completo: false, valido: false, dono: null });
       return;
@@ -207,6 +208,7 @@ export function FormCliente({ inicial, ativo, representantes, recarregarReps, ao
     setConf(null);
     setConsulta(null);
     setErroCnpj(null);
+    setErroData(null);
     setPedirTipo(null);
   };
 
@@ -443,7 +445,7 @@ export function FormCliente({ inicial, ativo, representantes, recarregarReps, ao
                       {f.nome}
                       <span className="cl-fonte-info">{f.valores ? `${f.tempo_ms} ms` : `${f.erro} (${f.tempo_ms} ms)`}</span>
                       {f.valores && (
-                        <Button variant="soft" size="sm" onClick={() => { mostrarPropostas(consulta, f.propostas, f.nome); setVerFontes(false); }}>Usar só esta fonte</Button>
+                        <Button variant="soft" size="sm" aria-label={`Usar só ${f.nome}`} onClick={() => { mostrarPropostas(consulta, f.propostas, f.nome); setVerFontes(false); }}>Usar só esta fonte</Button>
                       )}
                     </th>
                   ))}

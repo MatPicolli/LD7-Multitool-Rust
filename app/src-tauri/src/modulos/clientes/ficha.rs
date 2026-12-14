@@ -77,7 +77,7 @@ pub fn gerar_em(con: &Connection, id: i64, pasta: &Path) -> Result<String, Strin
     f.secao("ENDEREÇO");
     f.campo("Endereço", &juntar(", ", &[&c.endereco, &c.numero]));
     f.campo("Complemento", &c.complemento);
-    f.campo("CEP", &c.cep);
+    f.campo("CEP", &cep_formatado(&c.cep));
     f.campo("UF / Cidade / Bairro", &juntar(" / ", &[&c.uf, &c.cidade, &c.bairro]));
     f.secao("CONTATO");
     f.campo("E-mail(s)", &juntar("   |   ", &[&c.email1, &c.email2]));
@@ -163,6 +163,12 @@ fn quebrar(texto: &str, cabe: impl Fn(&str) -> bool) -> Vec<String> {
     linhas
 }
 
+/// CEP 00000-000 na ficha, venha como vier (o programa antigo gravava com ou sem traço).
+fn cep_formatado(cep: &str) -> String {
+    let d = crate::comum::texto::digitos(cep);
+    if d.len() == 8 { format!("{}-{}", &d[..5], &d[5..]) } else { cep.to_string() }
+}
+
 fn juntar(sep: &str, valores: &[&str]) -> String {
     valores.iter().map(|v| v.trim()).filter(|v| !v.is_empty()).collect::<Vec<_>>().join(sep)
 }
@@ -170,7 +176,8 @@ fn juntar(sep: &str, valores: &[&str]) -> String {
 /// 'Imprimir': manda o PDF para a impressora padrão pelo programa associado (verbo Print do Windows).
 pub fn imprimir(caminho: &str) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
-    if !Path::new(caminho).is_file() {
+    // Só PDF: o caminho vem da tela e o verbo Print executaria o programa associado a qualquer arquivo.
+    if !caminho.to_lowercase().ends_with(".pdf") || !Path::new(caminho).is_file() {
         return Err("A ficha não foi encontrada. Gere a ficha de novo.".into());
     }
     // O caminho vai por variável de ambiente para nunca ser interpretado como comando.
@@ -202,6 +209,7 @@ mod testes {
         let l = quebrar("um dois tres quatro", |t| t.len() <= 9);
         assert_eq!(l, vec!["um dois", "tres", "quatro"]);
         assert_eq!(juntar(" / ", &["SP", " ", "Centro"]), "SP / Centro");
+        assert_eq!((cep_formatado("01001000").as_str(), cep_formatado("01001-000").as_str(), cep_formatado("").as_str()), ("01001-000", "01001-000", ""));
     }
 
     #[test]

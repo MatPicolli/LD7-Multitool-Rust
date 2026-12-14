@@ -8,7 +8,7 @@ import {
 import { FormCliente, type Salvo } from "./FormCliente";
 import { Importar, type Resultado } from "./Importar";
 import { AbaRepresentantes } from "./Representantes";
-import { FISICA, camposPesquisa, cl, docDe, nomeRep, type Cliente, type Dono, type Representante } from "./tipos";
+import { FISICA, camposPesquisa, cl, docDe, mascara, nomeRep, type Cliente, type Dono, type Representante } from "./tipos";
 import "./clientes.css";
 
 type FiltroSituacao = "todos" | "ativos" | "inativos";
@@ -133,18 +133,20 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
   const mostrar = async (id: number) => {
     const lista = await carregar();
     const c = lista?.find((x) => x.id === id);
-    if (c && !passa(c)) limparFiltros();
+    const limpou = !!c && !passa(c);
+    if (limpou) limparFiltros();
     setAba("clientes");
     setSel(new Set([id]));
     requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(".cl-lista .is-selecionada")?.scrollIntoView({ block: "nearest" })));
-    return c;
+    return { c, limpou };
   };
 
   const salvo = async (s: Salvo, c: Cliente) => {
     setEditando(null);
-    await mostrar(s.id);
+    const { limpou } = await mostrar(s.id);
     atualizarInicio();
     let texto = `Cliente ${s.codigo} salvo.`;
+    if (limpou) texto += " Filtros limpos para mostrar o registro.";
     if (c.id === 0 && s.codigo !== c.codigo) texto += ` O código ${c.codigo} foi usado por outro cadastro enquanto você preenchia; este ficou com ${s.codigo}.`;
     if (s.comissoes_nome_antigo > 0) texto += ` Há ${plural(s.comissoes_nome_antigo, "comissão", "comissões")} com o nome antigo. Elas não mudam sozinhas.`;
     avisar(texto, s.comissoes_nome_antigo > 0 ? { acoes: [{ rotulo: "Ver comissões", aoClicar: () => abrir("comissoes") }] } : undefined);
@@ -209,7 +211,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
     try {
       await restaurarDaLixeira("clientes", [d.id]);
       setEditando(null);
-      const c = await mostrar(d.id);
+      const { c } = await mostrar(d.id);
       atualizarInicio();
       avisar(`Cliente ${d.codigo} restaurado.`);
       if (c) setEditando(c);
@@ -219,7 +221,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
   };
 
   const abrirDono = async (id: number) => {
-    const c = await mostrar(id);
+    const { c } = await mostrar(id);
     setEditando(c ?? null);
   };
 
@@ -340,7 +342,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
         ["Endereço", [c.endereco, c.numero, c.complemento].filter(Boolean).join(", ")],
         ["Bairro", c.bairro],
         ["Cidade", [c.cidade, c.uf].filter(Boolean).join(" / ")],
-        ["CEP", c.cep],
+        ["CEP", c.cep.replace(/\D/g, "").length === 8 ? mascara(c.cep, "cep") : c.cep],
         ["Telefone", c.telefone1],
         ["Celular", c.telefone2],
         ["E-mail", c.email1],
@@ -410,7 +412,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
             </div>
           )}
           <BarraAcoes destaque={{ rotulo: "Cadastrar cliente", aoClicar: () => novo(), atalho: "Ctrl+N" }} acoes={acoesUm} mais={acoesMais}
-            resumo={clientes ? (escolhidos.length > 1 ? `${escolhidos.length} de ${plural(visiveis.length, "cliente", "clientes")}` : plural(visiveis.length, "cliente", "clientes")) : undefined} />
+            resumo={clientes ? (escolhidos.length > 1 ? `${plural(escolhidos.length, "selecionado", "selecionados")} de ${plural(visiveis.length, "cliente", "clientes")}` : plural(visiveis.length, "cliente", "clientes")) : undefined} />
           {!clientes && erroCarga === null ? (
             <p role="status">Carregando clientes...</p>
           ) : (
@@ -423,12 +425,13 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
                   subtitulo={atual.ativo ? <Situacao tom="sucesso">Ativo</Situacao> : <Situacao tom="neutro">Inativo</Situacao>}
                   acoes={
                     <>
-                      <Button variant="primary" size="sm" onClick={() => setEditando(atual)}>Editar</Button>
+                      <Button variant="soft" size="sm" title="Enter" onClick={() => setEditando(atual)}>Editar</Button>
                       <Button variant="soft" size="sm" title="Ctrl+P" onClick={() => gerarFicha(atual)}>Gerar ficha</Button>
-                      <Button variant="soft" size="sm" disabled={!email(atual)} onClick={() => copiarCampo(email(atual), "E-mail")}>Copiar e-mail</Button>
-                      <Button variant="soft" size="sm" disabled={!telefone(atual)} onClick={() => copiarCampo(telefone(atual), "Telefone")}>Copiar telefone</Button>
+                      <Button variant="soft" size="sm" disabled={!email(atual)} title={email(atual) ? undefined : "Este cliente não tem e-mail"} onClick={() => copiarCampo(email(atual), "E-mail")}>Copiar e-mail</Button>
+                      <Button variant="soft" size="sm" disabled={!telefone(atual)} title={telefone(atual) ? undefined : "Este cliente não tem telefone"} onClick={() => copiarCampo(telefone(atual), "Telefone")}>Copiar telefone</Button>
                       <Button variant="soft" size="sm" onClick={() => mudarAtivo([atual], !atual.ativo)}>{atual.ativo ? "Desativar" : "Reativar"}</Button>
-                      <Button variant="soft" size="sm" onClick={() => setExcluir([atual])}>Excluir</Button>
+                      <Button variant="soft" size="sm" icon="chevron-down" aria-haspopup="menu" aria-keyshortcuts="Shift+F10"
+                        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }}>Mais</Button>
                     </>
                   }>
                   <ListaDados itens={dados(atual)} />

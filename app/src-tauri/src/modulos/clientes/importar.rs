@@ -336,7 +336,8 @@ fn analisar(con: &Connection, texto: &str) -> Result<(Vec<Candidato>, Previa), S
     }
     let total = linhas_previa.len();
     let importaveis = total - ja - sem_nome;
-    let resumo = if importaveis == 0 {
+    // Só diz "já estão cadastrados" quando é verdade para todas as linhas.
+    let resumo = if importaveis == 0 && sem_nome == 0 {
         "Todos os clientes deste arquivo já estão cadastrados. Nada a importar.".to_string()
     } else {
         let mut t = format!(
@@ -448,6 +449,10 @@ mod testes {
         // 'ABC' já existe como 'abc': pulado.
         let (p, c2) = csv(&con, "ABC,Outro nome\n".as_bytes());
         assert!(!p.unwrap().linhas[0].importavel);
+        // Nada a importar, mas não é tudo "já cadastrado": o resumo conta cada caso.
+        let (p, c3) = csv(&con, "ABC,Outro nome\nXYZ,,Fantasia\n".as_bytes());
+        assert_eq!(p.unwrap().resumo, "2 clientes no arquivo: 0 serão importados, 1 já está cadastrado e ficará como está, 1 linha sem nome não será importada.");
+        let _ = std::fs::remove_file(c3);
         let _ = std::fs::remove_file(caminho);
         let _ = std::fs::remove_file(c2);
     }
