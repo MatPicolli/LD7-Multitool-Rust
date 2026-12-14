@@ -1,0 +1,31 @@
+/* Despesas (spec 6.5). Só tokens do Relevo. */
+.desp > .rv-alert { margin-bottom: var(--space-6); }
+.desp-contadores { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-6); }
+.desp-contador { font: inherit; padding: 0; border: 0; background: none; border-radius: var(--radius-full); cursor: pointer; }
+.desp-contador:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.desp-contador[aria-pressed="true"] .situacao { box-shadow: inset 0 0 0 2px var(--ink); }
+.desp-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); margin-bottom: var(--space-6); }
+.desp-filtros .campo { min-width: 200px; }
+.desp-esquerda { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+.desp-titulo-secao { margin: 0 0 var(--space-3); font-size: 16px; line-height: 24px; font-weight: 600; }
+.desp-valor-acao { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.desp-valor-acao > span:first-child { min-width: 0; word-break: break-word; }
+.desp-texto-livre { white-space: pre-wrap; }
+.desp-passos { margin: var(--space-2) 0 0; padding-left: var(--space-6); display: flex; flex-direction: column; gap: var(--space-2); }
+.desp-linha-botoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.desp-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.desp-secao { margin: var(--space-4) 0 0; font-size: 16px; line-height: 24px; font-weight: 600; }
+.desp-avancado summary { cursor: pointer; font-weight: 500; margin-bottom: var(--space-3); }
+.desp-avancado summary:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-xs); }
+.desp-lista-curta { margin: var(--space-2) 0 0; padding-left: var(--space-6); font-size: 14px; }
+.desp-emails { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); max-height: 280px; overflow: auto; }
+.desp-email { font: inherit; width: 100%; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: var(--space-3); border: 0; border-radius: var(--radius-md); background: var(--surface); color: inherit; cursor: pointer; box-shadow: var(--shadow-raised); }
+.desp-email:hover { background: var(--surface-sunken); }
+.desp-email:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.desp-soltar { padding: var(--space-6); border-radius: var(--radius-lg); border: 2px dashed var(--field-line); background: var(--surface); }
+.desp-soltar.is-arrastando { border-color: var(--accent); background: var(--accent-soft); }
+.desp-busca { list-style: none; margin: var(--space-4) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); max-height: 50vh; overflow: auto; }
+.desp-busca-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-4); align-items: center; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface); }
+.desp-busca-nome { font-weight: 500; }
+.desp-busca-detalhe { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); font-size: 14px; }
+.desp-ajustes { display: flex; flex-direction: column; gap: var(--space-6); max-width: 880px; }
