@@ -1,0 +1,24 @@
+/* Só o que a tela de Enviar notas precisa além de comum.css. */
+.en-linha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2, 8px); }
+.en-coluna { display: flex; flex-direction: column; gap: var(--space-2, 8px); }
+.en-abas { margin-block: var(--space-3, 12px); }
+.en-filtros { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3, 12px); margin-block-end: var(--space-2, 8px); }
+.en-dica-pesquisa { margin-block: 0 var(--space-2, 8px); }
+.en-etiqueta { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: 1px solid currentColor; border-radius: 999px; }
+.en-etiqueta-tirar { border: 0; background: none; font: inherit; cursor: pointer; padding: 2px 6px; border-radius: 999px; }
+.en-etiqueta-tirar:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 1px; }
+.en-grupo { border: 0; margin: 0 0 var(--space-3, 12px); padding: 0; display: flex; flex-direction: column; gap: var(--space-1, 4px); }
+.en-anexos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2, 8px); }
+.en-anexo { display: flex; flex-direction: column; gap: 4px; }
+.en-anexo-titulo { font-weight: 600; }
+.en-soltar { margin-top: var(--space-2, 8px); padding: var(--space-3, 12px); border: 1px dashed currentColor; border-radius: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2, 8px); }
+.en-mensagem summary, .en-avancado summary { cursor: pointer; font-weight: 600; padding-block: 4px; }
+.en-mensagem summary:focus-visible, .en-avancado summary:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
+.en-mais { margin-top: var(--space-2, 8px); }
+.en-previa { padding: var(--space-3, 12px); border-radius: 8px; background: var(--surface-sunken, rgba(127, 127, 127, 0.08)); }
+.en-previa-corpo { white-space: pre-wrap; }
+.en-lista-simples, .en-sem-contato { margin: 0; padding-left: 1.1em; }
+.en-sem-contato { list-style: none; padding: 0; display: flex; flex-direction: column; gap: var(--space-2, 8px); }
+.en-emails { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-2, 8px); }
+.en-nota { margin-top: 0; }
+.en-motivo { flex-basis: 100%; margin: 0; }
