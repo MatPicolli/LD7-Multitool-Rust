@@ -26,6 +26,22 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 rust_decimal = "1.43.0"
 chrono = "0.4.45"
 tauri-plugin-window-state = "2.5.1"
+tauri-plugin-dialog = "2"
+tauri-plugin-clipboard-manager = "2"
+regex = "1"
+csv = "1"
+base64 = "0.22"
+unicode-normalization = "0.1"
+mail-parser = "1.0.5"
+calamine = "0.40.0"
+pdf-extract = "0.12.1"
+ttf-parser = "0.25.1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "cookies", "charset"] }
+imap = "3.0.0-alpha.15"
+printpdf = { version = "0.7", default-features = false, features = ["font_subsetting"] }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "hostname", "rustls", "ring", "rustls-native-certs"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -33,5 +49,6 @@ tauri-plugin-window-state = "2.5.1"
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+# Sem "abort": a leitura de PDF (pdf-extract) pode entrar em pânico com arquivo malformado,
+# e o catch_unwind de pdf_texto.rs só segura isso se o pânico desenrolar.
 strip = true

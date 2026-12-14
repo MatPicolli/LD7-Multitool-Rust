@@ -1,5 +1,7 @@
 // Menu do programa (ESPECIFICACAO-UX.md, 3.1). Ordem e atalhos Ctrl+N seguem a Ordem dos módulos do programa antigo.
 export type ModuloId = "inicio" | "enviar-notas" | "boletos" | "clientes" | "despesas" | "notas-compra" | "comissoes" | "ajustes";
+/** Módulos com dados e despachante próprio no Rust (src-tauri/src/modulos/<id com _>). */
+export type ModuloComDados = Exclude<ModuloId, "inicio" | "ajustes">;
 
 export interface Modulo {
   id: ModuloId;
@@ -11,7 +13,7 @@ export interface Modulo {
 }
 
 export const INICIO: Modulo = { id: "inicio", nome: "Início", atalho: "Ctrl+0", tecla: "0", paraQueServe: "O que precisa de atenção hoje." };
-export const AJUSTES: Modulo = { id: "ajustes", nome: "Ajustes", atalho: "Ctrl+,", tecla: ",", paraQueServe: "Pastas, conta de envio de e-mail e onde estão os dados." };
+export const AJUSTES: Modulo = { id: "ajustes", nome: "Ajustes", atalho: "Ctrl+,", tecla: ",", paraQueServe: "Pastas, conta de envio de e-mail, Lixeira e onde estão os dados." };
 
 export const GRUPOS: { nome: string; modulos: Modulo[] }[] = [
   {

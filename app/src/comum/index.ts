@@ -1,0 +1,17 @@
+// Peças comuns a todos os módulos. Importe daqui: import { Tabela, chamar, reais } from "../../comum";
+export * from "./api";
+export * from "./formato";
+export * from "./tipos";
+export * from "./atalhos";
+export { Tabela, type Coluna, type Chave } from "./Tabela";
+export { PainelDetalhe, ListaDados } from "./PainelDetalhe";
+export { Dialogo, Confirmar } from "./Dialogo";
+export { AvisosProvider, useAvisos } from "./Avisos";
+export * from "./Campos";
+export { EstadoVazio, type CasoVazio } from "./EstadoVazio";
+export { Situacao } from "./Situacao";
+export { Pesquisa, Realce } from "./Pesquisa";
+export { BarraAcoes, Menu, type Acao } from "./BarraAcoes";
+export { Cabecalho } from "./Cabecalho";
+export { MensagemErro } from "./MensagemErro";
+export { ErrorBoundary } from "./ErrorBoundary";

@@ -1,271 +1,231 @@
-//! Tela "Início": o que precisa de atenção hoje (ESPECIFICACAO-UX.md, 3.2).
+//! Tela "Início" (ESPECIFICACAO-UX.md, 3.2 e 3.3): junta as pendências de cada módulo
+//! (`modulos::<m>::pendencias`), os avisos do programa e a lista 'Para começar'.
 //! Cada pendência só existe se tiver quantidade > 0; o módulo sem nenhuma aparece "Em dia" na tela.
 
-use std::{path::Path, str::FromStr};
+use std::path::Path;
 
-use chrono::{Duration, Local, NaiveDate};
+use chrono::NaiveDate;
 use rusqlite::Connection;
-use rust_decimal::{Decimal, RoundingStrategy};
 use serde::Serialize;
 
-use crate::db;
+use crate::{
+    comum::{config, datas, email::ContaEnvio, segredo, texto::plural},
+    db, lixeira,
+    modulos::{self, Pendencia},
+};
 
-#[derive(Serialize, Debug, PartialEq)]
-pub struct Pendencia {
-    /// Módulo que o botão abre: "boletos", "despesas", "comissoes", "notas-compra", "enviar-notas", "ajustes".
-    pub modulo: &'static str,
-    pub frase: String,
-    pub valor: Option<String>,
-    /// "perigo" (já passou do prazo) ou "aviso" (precisa de atenção logo).
-    pub tom: &'static str,
+#[derive(Serialize)]
+pub struct Passo {
+    pub id: &'static str,
+    pub empresa: &'static str,
+    pub frase: &'static str,
+    pub feito: bool,
+    pub pulado: bool,
     pub acao: &'static str,
+    pub modulo: &'static str,
+    pub filtro: Option<&'static str>,
 }
 
 #[derive(Serialize)]
 pub struct Inicio {
     pub pendencias: Vec<Pendencia>,
-    /// Problemas ao verificar algo (ex.: tabela que não existe num banco antigo). Não impedem o resto.
+    /// Avisos do programa (senhas, pastas, conta de envio). `modulo`/`filtro` dizem o que o botão abre.
+    pub avisos: Vec<Pendencia>,
+    /// Problemas ao verificar algo. Não impedem o resto.
     pub falhas: Vec<String>,
+    /// Módulos com verificações: só estes podem aparecer "Em dia".
+    pub verificados: Vec<&'static str>,
+    pub para_comecar: Vec<Passo>,
+    /// Data (dd/mm/aaaa) em que os dados da versão anterior foram trazidos, até a pessoa dizer 'Entendi'.
+    pub dados_trazidos: Option<String>,
+    /// Itens na Lixeira (contagem do menu).
+    pub lixeira: usize,
 }
 
 #[tauri::command]
 pub async fn pendencias_inicio() -> Result<Inicio, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let con = db::abrir()?;
-        Ok(calcular(&con, Local::now().date_naive()))
-    })
-    .await
-    .map_err(|e| format!("A verificação parou no meio: {e}"))?
+    db::no_banco(|con| Ok(calcular(con, datas::hoje()))).await
 }
+
+type FnPendencias = fn(&Connection, NaiveDate) -> Result<Vec<Pendencia>, String>;
 
 pub fn calcular(con: &Connection, hoje: NaiveDate) -> Inicio {
-    let mut p = Vec::new();
+    let modulos: [(&str, &str, FnPendencias, bool); 6] = [
+        ("enviar-notas", "Enviar notas", modulos::enviar_notas::pendencias, modulos::enviar_notas::VERIFICA),
+        ("boletos", "Boletos", modulos::boletos::pendencias, modulos::boletos::VERIFICA),
+        ("despesas", "Despesas", modulos::despesas::pendencias, modulos::despesas::VERIFICA),
+        ("notas-compra", "Notas de compra", modulos::notas_compra::pendencias, modulos::notas_compra::VERIFICA),
+        ("clientes", "Clientes", modulos::clientes::pendencias, modulos::clientes::VERIFICA),
+        ("comissoes", "Comissões", modulos::comissoes::pendencias, modulos::comissoes::VERIFICA),
+    ];
+    let mut pendencias = Vec::new();
     let mut falhas = Vec::new();
-    let d = |dias: i64| (hoje + Duration::days(dias)).format("%Y-%m-%d").to_string();
-    let h = d(0);
-
-    // Boletos — estado: 0 Aberto, 1 Pago, 2 Cancelado, 3 Protestado (Boleto.cs).
-    let mut boletos = |frase: &dyn Fn(i64) -> String, tom, sql: &str, params: &[&str]| {
-        match somar(con, sql, params) {
-            Ok((n, total)) if n > 0 => p.push(Pendencia { modulo: "boletos", frase: frase(n), valor: Some(reais(total)), tom, acao: "Ver boletos" }),
-            Ok(_) => {}
-            Err(e) => falhas.push(format!("Boletos: {e}")),
+    let mut verificados = Vec::new();
+    for (id, nome, f, verifica) in modulos {
+        match f(con, hoje) {
+            Ok(p) => {
+                pendencias.extend(p);
+                if verifica {
+                    verificados.push(id);
+                }
+            }
+            Err(e) => falhas.push(format!("{nome}: {e}")),
+        }
+    }
+    let lixeira = match lixeira::listar(con, chrono::Local::now().naive_local()) {
+        Ok(itens) => itens.len(),
+        Err(e) => {
+            falhas.push(format!("Lixeira: {e}"));
+            0
         }
     };
-    boletos(&|n| format!("{n} {} vencido{}", plural(n, "boleto", "boletos"), s(n)), "perigo",
-        "SELECT valor FROM boletos WHERE estado = 0 AND validade < ?1", &[&h]);
-    let ate = (hoje + Duration::days(2)).format("%d/%m").to_string();
-    boletos(&|n| format!("{n} {} até {ate}", plural(n, "vence", "vencem")), "aviso",
-        "SELECT valor FROM boletos WHERE estado = 0 AND validade BETWEEN ?1 AND ?2", &[&h, &d(2)]);
-    boletos(&|n| format!("{n} {}", plural(n, "boleto protestado", "boletos protestados")), "aviso",
-        "SELECT valor FROM boletos WHERE estado = 3", &[]);
+    let trazidos = config::obter(con, "ld7_dados_trazidos_em");
+    Inicio {
+        pendencias,
+        avisos: avisos(con),
+        falhas,
+        verificados,
+        para_comecar: para_comecar(con),
+        dados_trazidos: (config::obter(con, "ld7_dados_trazidos_visto") != "1").then(|| datas::iso_para_br(&trazidos)).filter(|d| !d.is_empty()),
+        lixeira,
+    }
+}
 
-    // Despesas — situação: 0 Aberto, 1 Pago, 2 Cancelado (Despesa.cs). Qualquer conta, não só a última do item.
-    for (sql, params, tom, frase) in [
-        ("SELECT valor FROM despesas_lancamentos WHERE situacao = 0 AND vencimento < ?1", vec![h.clone()], "perigo", "vencida"),
-        ("SELECT valor FROM despesas_lancamentos WHERE situacao = 0 AND vencimento BETWEEN ?1 AND ?2", vec![h.clone(), d(3)], "aviso", "vence em até 3 dias"),
+fn aviso(modulo: &'static str, filtro: &str, frase: String, valor: Option<String>, tom: &'static str, acao: &'static str) -> Pendencia {
+    Pendencia { modulo, frase, valor, tom, acao, filtro: Some(filtro.into()) }
+}
+
+fn avisos(con: &Connection) -> Vec<Pendencia> {
+    let mut a = Vec::new();
+    let conta = ContaEnvio::carregar(con);
+    if !conta.configurada() {
+        a.push(aviso("ajustes", "enviar-notas", "O envio de e-mails ainda não foi configurado".into(), None, "aviso", "Configurar envio"));
+    }
+    if conta.senha_ilegivel {
+        a.push(aviso("ajustes", "enviar-notas", "A senha da conta de envio foi salva em outro computador. Digite de novo".into(), None, "aviso", "Revisar"));
+    }
+    if segredo::revelar(&config::obter(con, "despesas_imap_senha")).ilegivel {
+        a.push(aviso("ajustes", "despesas", "A senha do e-mail das contas foi salva em outro computador. Digite de novo".into(), None, "aviso", "Revisar"));
+    }
+    let ilegiveis = con
+        .prepare("SELECT senha FROM despesas WHERE excluido_em = '' AND senha <> ''")
+        .and_then(|mut st| st.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>())
+        .map(|s| s.iter().filter(|s| segredo::revelar(s).ilegivel).count() as i64)
+        .unwrap_or(0);
+    if ilegiveis > 0 {
+        a.push(aviso(
+            "despesas", "senhas",
+            format!("Senhas salvas em outro computador: {}", plural(ilegiveis, "item de despesa", "itens de despesa")),
+            None, "aviso", "Revisar",
+        ));
+    }
+    for (chave, nome, modulo) in [
+        ("autoemail_pasta_nfe", "das notas fiscais", "enviar-notas"),
+        ("autoemail_pasta_boletos", "dos boletos para enviar", "boletos"),
+        ("boletos_pasta_pdfs", "dos boletos para importar", "boletos"),
+        ("notasentrada_pasta_raiz", "das notas de compra", "notas-compra"),
+        ("despesas_pasta_downloads", "das 2ª vias de despesas", "despesas"),
     ] {
-        let params: Vec<&str> = params.iter().map(String::as_str).collect();
-        match somar(con, sql, &params) {
-            Ok((n, total)) if n > 0 => p.push(Pendencia {
-                modulo: "despesas",
-                frase: if frase == "vencida" { format!("{n} {} vencida{}", plural(n, "conta", "contas"), s(n)) }
-                       else { format!("{n} {} em até 3 dias", plural(n, "conta vence", "contas vencem")) },
-                valor: Some(reais(total)), tom, acao: "Ver contas",
-            }),
-            Ok(_) => {}
-            Err(e) => falhas.push(format!("Despesas: {e}")),
-        }
-    }
-
-    // Comissões — comissão = valor_parcela × percentual / 100, sem arredondar por linha (CLAUDE.md).
-    match comissao(con, "paga = 1 AND data_pagamento = ''", &[]) {
-        Ok((n, total)) if n > 0 => p.push(Pendencia {
-            modulo: "comissoes", frase: format!("A pagar ao vendedor · {n} {}", plural(n, "parcela", "parcelas")),
-            valor: Some(reais(total)), tom: "aviso", acao: "Fechar mês",
-        }),
-        Ok(_) => {}
-        Err(e) => falhas.push(format!("Comissões: {e}")),
-    }
-    for (filtro, params, tom, fim) in [
-        ("paga = 0 AND vencimento < ?1", vec![h.clone()], "perigo", "vencida"),
-        ("paga = 0 AND vencimento BETWEEN ?1 AND ?2", vec![h.clone(), d(7)], "aviso", "em 7 dias"),
-    ] {
-        let params: Vec<&str> = params.iter().map(String::as_str).collect();
-        match comissao(con, filtro, &params) {
-            Ok((n, total)) if n > 0 => p.push(Pendencia {
-                modulo: "comissoes",
-                frase: if fim == "vencida" { format!("{n} {} vencida{} sem receber", plural(n, "parcela", "parcelas"), s(n)) }
-                       else { format!("{n} {} em 7 dias", plural(n, "parcela vence", "parcelas vencem")) },
-                valor: Some(format!("comissão {}", reais(total))), tom, acao: "Ver parcelas",
-            }),
-            Ok(_) => {}
-            Err(e) => falhas.push(format!("Comissões: {e}")),
-        }
-    }
-
-    // Notas de compra — fotos no primeiro nível de "<pasta das notas>\---------- PARA SEPARAR".
-    let raiz = db::config(con, "notasentrada_pasta_raiz");
-    if !raiz.is_empty() {
-        let pasta = Path::new(&raiz).join("---------- PARA SEPARAR");
-        if let Some((n, antiga)) = fotos_para_separar(&pasta) && n > 0 {
-            p.push(Pendencia {
-                modulo: "notas-compra",
-                frase: format!("{n} {} para separar", plural(n, "foto", "fotos")),
-                valor: antiga.map(|a| format!("a mais antiga é de {}", a.format("%d/%m"))),
-                tom: "aviso", acao: "Separar fotos",
-            });
-        }
-    }
-
-    // Avisos do programa.
-    if db::config(con, "smtp_servidor").trim().is_empty() || db::config(con, "smtp_remetente").trim().is_empty() {
-        p.push(Pendencia { modulo: "ajustes", frase: "O envio de e-mails ainda não foi configurado".into(), valor: None, tom: "aviso", acao: "Configurar envio" });
-    }
-    for (chave, nome) in [
-        ("autoemail_pasta_nfe", "das notas fiscais"),
-        ("autoemail_pasta_boletos", "dos boletos para enviar"),
-        ("boletos_pasta_pdfs", "dos boletos para importar"),
-        ("notasentrada_pasta_raiz", "das notas de compra"),
-        ("despesas_pasta_downloads", "das 2ª vias de despesas"),
-    ] {
-        let v = db::config(con, chave);
+        let v = config::obter(con, chave);
         if !v.trim().is_empty() && !Path::new(&v).is_dir() {
-            p.push(Pendencia { modulo: "ajustes", frase: format!("A pasta {nome} não está acessível"), valor: Some(v), tom: "perigo", acao: "Ver pastas" });
+            a.push(aviso("ajustes", modulo, format!("A pasta {nome} não está acessível"), Some(v), "perigo", "Escolher pasta"));
         }
     }
-
-    Inicio { pendencias: p, falhas }
+    a
 }
 
-fn somar(con: &Connection, sql: &str, params: &[&str]) -> Result<(i64, Decimal), String> {
-    let mut st = con.prepare(sql).map_err(|e| e.to_string())?;
-    let linhas = st.query_map(rusqlite::params_from_iter(params), |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
-    let (mut n, mut total) = (0, Decimal::ZERO);
-    for v in linhas {
-        total += dec(&v.map_err(|e| e.to_string())?);
-        n += 1;
-    }
-    Ok((n, total))
+/// 'Para começar' (spec 3.3). Some quando cada passo está feito ou foi pulado.
+fn para_comecar(con: &Connection) -> Vec<Passo> {
+    let tem = |chave: &str| !config::obter(con, chave).trim().is_empty();
+    let conta = |tabela: &str| {
+        con.query_row(&format!("SELECT COUNT(*) FROM {tabela} WHERE excluido_em = ''"), [], |r| r.get::<_, i64>(0)).unwrap_or(0) > 0
+    };
+    let pulados = config::obter(con, "inicio_passos_pulados");
+    let pulados: Vec<&str> = pulados.split(',').collect();
+    let passo = |id, empresa, frase, feito, acao, modulo, filtro| Passo { id, empresa, frase, feito, pulado: pulados.contains(&id), acao, modulo, filtro };
+    let passos = vec![
+        passo("conta-envio", "Lojão da 7", "Conta de envio (e-mail e senha)", ContaEnvio::carregar(con).configurada(), "Configurar envio", "ajustes", Some("enviar-notas")),
+        passo("pasta-notas", "Lojão da 7", "Pasta das notas fiscais (PDFs dos clientes)", tem("autoemail_pasta_nfe"), "Escolher pasta", "ajustes", Some("enviar-notas")),
+        passo("pasta-boletos", "Lojão da 7", "Pasta dos boletos", tem("autoemail_pasta_boletos") || tem("boletos_pasta_pdfs"), "Escolher pasta", "ajustes", Some("boletos")),
+        passo("pasta-notas-compra", "Lojão da 7", "Pasta das notas de compra", tem("notasentrada_pasta_raiz"), "Escolher pasta", "ajustes", Some("notas-compra")),
+        passo("pasta-despesas", "Lojão da 7", "Despesas: pasta onde você salva as 2ª vias", tem("despesas_pasta_downloads"), "Escolher pasta", "ajustes", Some("despesas")),
+        passo("email-contas", "Lojão da 7", "Despesas: e-mail das contas (opcional)", tem("despesas_imap_servidor"), "Configurar", "ajustes", Some("despesas")),
+        passo("primeiro-contato", "Lojão da 7", "Primeiro contato de e-mail", conta("cadastros_email"), "Cadastrar contato", "enviar-notas", Some("cadastrar")),
+        passo("comissoes", "MILITARI", "Trazer comissões da planilha", conta("comissoes"), "Importar planilha", "comissoes", Some("importar")),
+        passo("clientes", "MILITARI", "Trazer clientes do sistema antigo", conta("clientes"), "Importar clientes", "clientes", Some("importar")),
+    ];
+    if passos.iter().all(|p| p.feito || p.pulado) { Vec::new() } else { passos }
 }
 
-fn comissao(con: &Connection, filtro: &str, params: &[&str]) -> Result<(i64, Decimal), String> {
-    let sql = format!("SELECT valor_parcela, percentual FROM comissoes WHERE {filtro}");
-    let mut st = con.prepare(&sql).map_err(|e| e.to_string())?;
-    let linhas = st
-        .query_map(rusqlite::params_from_iter(params), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-        .map_err(|e| e.to_string())?;
-    let (mut n, mut total) = (0, Decimal::ZERO);
-    for l in linhas {
-        let (valor, pct) = l.map_err(|e| e.to_string())?;
-        total += dec(&valor) * dec(&pct) / Decimal::ONE_HUNDRED;
-        n += 1;
-    }
-    Ok((n, total))
+#[tauri::command]
+pub async fn pular_passo(id: String) -> Result<(), String> {
+    db::no_banco(move |con| {
+        let atual = config::obter(con, "inicio_passos_pulados");
+        config::definir(con, "inicio_passos_pulados", &format!("{atual},{id}"))
+    })
+    .await
 }
 
-/// Valores ficam no banco em texto invariante ("1325.41"), como o programa antigo grava.
-fn dec(texto: &str) -> Decimal {
-    Decimal::from_str(texto.trim()).unwrap_or(Decimal::ZERO)
+/// Ajustes › Geral: mostrar 'Para começar' de novo.
+#[tauri::command]
+pub async fn retomar_para_comecar() -> Result<(), String> {
+    db::no_banco(|con| config::definir(con, "inicio_passos_pulados", "")).await
 }
 
-fn fotos_para_separar(pasta: &Path) -> Option<(i64, Option<NaiveDate>)> {
-    let mut n = 0;
-    let mut antiga: Option<std::time::SystemTime> = None;
-    for e in std::fs::read_dir(pasta).ok()?.flatten() {
-        let caminho = e.path();
-        let ext = caminho.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
-        if caminho.is_file() && (ext == "jpg" || ext == "jpeg") {
-            n += 1;
-            if let Ok(m) = e.metadata().and_then(|m| m.modified()) {
-                antiga = Some(antiga.map_or(m, |a| a.min(m)));
-            }
-        }
-    }
-    Some((n, antiga.map(|t| chrono::DateTime::<Local>::from(t).date_naive())))
+/// 'Entendi' no aviso "Seus dados da versão anterior foram trazidos".
+#[tauri::command]
+pub async fn dispensar_dados_trazidos() -> Result<(), String> {
+    db::no_banco(|con| config::definir(con, "ld7_dados_trazidos_visto", "1")).await
 }
-
-/// "R$ 1.234,56", arredondado só no fim (meio para longe do zero, como o decimal do .NET).
-pub fn reais(v: Decimal) -> String {
-    let v = v.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
-    let texto = format!("{:.2}", v.abs());
-    let (inteiro, centavos) = texto.split_once('.').unwrap_or((&texto, "00"));
-    let mut agrupado = String::new();
-    for (i, c) in inteiro.chars().enumerate() {
-        if i > 0 && (inteiro.len() - i) % 3 == 0 {
-            agrupado.push('.');
-        }
-        agrupado.push(c);
-    }
-    format!("{}R$ {agrupado},{centavos}", if v.is_sign_negative() && !v.is_zero() { "-" } else { "" })
-}
-
-fn plural<'a>(n: i64, um: &'a str, varios: &'a str) -> &'a str { if n == 1 { um } else { varios } }
-fn s(n: i64) -> &'static str { if n == 1 { "" } else { "s" } }
 
 #[cfg(test)]
 mod testes {
     use super::*;
 
     #[test]
-    fn formata_reais() {
-        assert_eq!(reais(Decimal::from_str("0").unwrap()), "R$ 0,00");
-        assert_eq!(reais(Decimal::from_str("1325.41").unwrap()), "R$ 1.325,41");
-        assert_eq!(reais(Decimal::from_str("17230.4").unwrap()), "R$ 17.230,40");
-        assert_eq!(reais(Decimal::from_str("1234567.005").unwrap()), "R$ 1.234.567,01");
-        assert_eq!(reais(Decimal::from_str("-12.5").unwrap()), "-R$ 12,50");
-    }
-
-    fn banco() -> Connection {
-        let con = Connection::open_in_memory().unwrap();
+    fn junta_modulos_avisos_e_para_comecar() {
+        let con = db::banco_de_teste();
         con.execute_batch(
-            "CREATE TABLE configuracoes (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
-             CREATE TABLE boletos (valor TEXT, validade TEXT, estado INTEGER);
-             CREATE TABLE despesas_lancamentos (valor TEXT, vencimento TEXT, situacao INTEGER);
-             CREATE TABLE comissoes (valor_parcela TEXT, percentual TEXT, paga INTEGER, data_pagamento TEXT, vencimento TEXT);",
-        ).unwrap();
-        con
-    }
-
-    #[test]
-    fn comissao_soma_sem_arredondar_por_linha() {
-        let con = banco();
-        // 17.230,40 em 13 parcelas: 12 × 1.325,41 + 1.325,48 (GeradorParcelas). Comissão 10% = 1.723,04.
-        for i in 0..13 {
-            let v = if i == 12 { "1325.48" } else { "1325.41" };
-            con.execute("INSERT INTO comissoes VALUES (?1, '10', 1, '', '2026-12-20')", [v]).unwrap();
-        }
-        // Linha já paga ao vendedor não entra.
-        con.execute("INSERT INTO comissoes VALUES ('999', '10', 1, '2026-11-01', '2026-10-01')", []).unwrap();
-        // 3 × 0,05 a 10% = 0,015 → arredondar por linha daria 0,03; somando antes dá 0,02.
-        let (n, total) = comissao(&con, "paga = 1 AND data_pagamento = ''", &[]).unwrap();
-        assert_eq!(n, 13);
-        assert_eq!(reais(total), "R$ 1.723,04");
-        for _ in 0..3 { con.execute("INSERT INTO comissoes VALUES ('0.05', '10', 0, '', '2026-12-01')", []).unwrap(); }
-        let (_, t) = comissao(&con, "paga = 0", &[]).unwrap();
-        assert_eq!(reais(t), "R$ 0,02");
-    }
-
-    #[test]
-    fn pendencias_por_data() {
-        let con = banco();
-        let hoje = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
-        con.execute_batch(
-            "INSERT INTO boletos VALUES ('100.00', '2026-12-08', 0), ('50.50', '2026-12-08', 0),
-                                        ('10', '2026-12-11', 0), ('10', '2026-12-12', 0),
-                                        ('300', '2026-01-01', 3), ('999', '2026-01-01', 1);
-             INSERT INTO despesas_lancamentos VALUES ('80', '2026-12-01', 0), ('20', '2026-12-12', 0), ('5', '2026-12-01', 1);
-             INSERT INTO configuracoes VALUES ('smtp_servidor', 'smtp.exemplo.com'), ('smtp_remetente', 'a@b.c');",
-        ).unwrap();
-        let r = calcular(&con, hoje);
+            "INSERT INTO boletos (nome, valor, validade, estado) VALUES ('A', '100.00', '2026-12-08', 0);
+             INSERT INTO configuracoes VALUES ('despesas_pasta_downloads', 'Z:\\nao\\existe');",
+        )
+        .unwrap();
+        let r = calcular(&con, NaiveDate::from_ymd_opt(2026, 12, 9).unwrap());
         assert!(r.falhas.is_empty(), "{:?}", r.falhas);
-        let f: Vec<(&str, &str, Option<&str>)> = r.pendencias.iter().map(|p| (p.modulo, p.frase.as_str(), p.valor.as_deref())).collect();
-        assert_eq!(f, vec![
-            ("boletos", "2 boletos vencidos", Some("R$ 150,50")),
-            ("boletos", "1 vence até 11/12", Some("R$ 10,00")),
-            ("boletos", "1 boleto protestado", Some("R$ 300,00")),
-            ("despesas", "1 conta vencida", Some("R$ 80,00")),
-            ("despesas", "1 conta vence em até 3 dias", Some("R$ 20,00")),
+        assert_eq!(r.pendencias.len(), 1);
+        assert_eq!(r.pendencias[0].filtro.as_deref(), Some("vencidos"));
+        assert_eq!(r.verificados, vec!["boletos", "despesas", "notas-compra", "comissoes"]);
+        let avisos: Vec<(&str, &str)> = r.avisos.iter().map(|a| (a.frase.as_str(), a.acao)).collect();
+        assert_eq!(avisos, vec![
+            ("O envio de e-mails ainda não foi configurado", "Configurar envio"),
+            ("A pasta das 2ª vias de despesas não está acessível", "Escolher pasta"),
+        ]);
+        let p: Vec<(&str, bool)> = r.para_comecar.iter().map(|p| (p.id, p.feito)).collect();
+        assert_eq!(p[0], ("conta-envio", false));
+        assert!(p.contains(&("pasta-despesas", true)));
+        assert_eq!((r.dados_trazidos, r.lixeira), (None, 0));
+    }
+
+    #[test]
+    fn para_comecar_some_quando_tudo_feito_ou_pulado() {
+        let con = db::banco_de_teste();
+        let ids: Vec<&str> = para_comecar(&con).iter().map(|p| p.id).collect();
+        config::definir(&con, "inicio_passos_pulados", &ids.join(",")).unwrap();
+        assert!(para_comecar(&con).is_empty());
+    }
+
+    #[test]
+    fn senha_que_nao_abre_vira_aviso() {
+        let con = db::banco_de_teste();
+        con.execute_batch(
+            "INSERT INTO configuracoes VALUES ('smtp_servidor', 's'), ('smtp_remetente', 'a@b.c'), ('smtp_senha', 'AQIDBA==');
+             INSERT INTO despesas (nome, senha) VALUES ('Luz', 'dpapi:AQIDBA=='), ('Água', 'dpapi:AQIDBA==');",
+        )
+        .unwrap();
+        let frases: Vec<String> = avisos(&con).into_iter().map(|a| a.frase).collect();
+        assert_eq!(frases, vec![
+            "A senha da conta de envio foi salva em outro computador. Digite de novo".to_string(),
+            "Senhas salvas em outro computador: 2 itens de despesa".to_string(),
         ]);
     }
 }

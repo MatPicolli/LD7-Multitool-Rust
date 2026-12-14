@@ -26,18 +26,24 @@ cd src-tauri; cargo test
 
 ## Onde fica cada coisa
 
+Para construir um módulo, leia [`PADROES.md`](PADROES.md).
+
 | Caminho | O que é |
 |---|---|
 | `src/relevo/` | Design system Relevo: `bundle.js`/`bundle.css` copiados do artifact (sem o `@import` do Google Fonts: o app funciona offline, a fonte Montserrat vem do pacote `@fontsource/montserrat`), `tokens.css` gerado do `tokens.json`, tipos em `types.d.ts` |
 | `src/modulos.ts` | Menu: módulos, grupos (Lojão da 7 / MILITARI) e atalhos Ctrl+0…6 |
-| `src/telas/` | Telas. Por enquanto: Início, Ajustes (onde estão os dados) e o aviso "ainda vai ser construída" dos módulos |
-| `src-tauri/src/db.rs` | Caminho e abertura do `dados.db` (por enquanto **só leitura**) |
-| `src-tauri/src/inicio.rs` | Pendências da tela Início (regras da especificação, 3.2), com testes |
+| `src/comum/` | Peças comuns da tela (tabela, campos, avisos, diálogos…) e a ponte com o Rust |
+| `src/telas/` | Início, Ajustes, Lixeira e uma pasta por módulo (`telas/<modulo>/index.tsx` e `Ajustes.tsx`) |
+| `src-tauri/src/db.rs` | Caminho do `dados.db`, abertura e preparação (esquema aditivo, migrações dos módulos, Lixeira) |
+| `src-tauri/src/lixeira.rs` | Lixeira (spec 5.18): excluir, restaurar, listar, apagar depois de 30 dias |
+| `src-tauri/src/comum/` | Utilitários: dinheiro, datas, configuração, senhas (DPAPI), FEBRABAN, PDF, e-mail, HTTP |
+| `src-tauri/src/modulos/<modulo>/` | Regras, pendências do Início e ações de cada módulo |
+| `src-tauri/src/inicio.rs` | Tela Início: junta as pendências dos módulos, avisos do programa e 'Para começar' |
 
 ## Estado
 
-Pronto: casco (menu, atalhos, título da janela, lembrar tamanho/posição), tela Início lendo o banco real
-(boletos vencidos/vencendo/protestados, contas de despesa vencidas/vencendo, comissão a pagar ao vendedor,
-parcelas vencidas/vencendo, fotos para separar, envio de e-mail não configurado, pastas fora do ar).
+Pronto: casco (menu, atalhos, título da janela, lembrar tamanho/posição), abertura com cópia dos dados da
+versão anterior, esquema completo, Lixeira, tela Início (pendências, avisos, 'Para começar'), Ajustes
+(Geral e Lixeira), peças comuns e utilitários.
 
-Falta: os seis módulos, o resto das pendências do Início, a primeira execução, gravação no banco (migrações, Lixeira).
+Falta: as telas e ações dos seis módulos (cada um em `src/telas/<modulo>` e `src-tauri/src/modulos/<modulo>`).

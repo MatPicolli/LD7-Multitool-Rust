@@ -1,0 +1,122 @@
+/* Peças comuns (src/comum). Só tokens do Relevo. */
+
+/* Situação: palavra + ícone, nunca só cor (spec 5.8) */
+.situacao { display: inline-flex; align-items: center; gap: var(--space-2); padding: 2px var(--space-3); border-radius: var(--radius-full); font-size: 14px; line-height: 20px; font-weight: 500; white-space: nowrap; color: var(--ink); background: var(--surface-sunken); }
+.situacao .rv-icon { font-size: 16px; flex: none; }
+.situacao-perigo { background: var(--danger-soft); color: var(--danger-text); }
+.situacao-aviso { background: var(--warning-soft); }
+.situacao-aviso .rv-icon { color: var(--warning); }
+.situacao-sucesso { background: var(--success-soft); }
+.situacao-sucesso .rv-icon { color: var(--success); }
+.situacao-info { background: var(--accent-soft); }
+.situacao-info .rv-icon { color: var(--accent); }
+.situacao-neutro .rv-icon { color: var(--ink-muted); }
+
+/* Estado vazio (spec 5.6) */
+.estado-vazio { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-3); padding: var(--space-12) var(--space-6); }
+.estado-vazio-icone { font-size: 32px; color: var(--ink-muted); }
+.estado-vazio-titulo { margin: 0; font-size: 20px; line-height: 28px; font-weight: 500; }
+.estado-vazio-acoes { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); margin-top: var(--space-3); }
+
+/* Erro (spec 5.1) */
+.mensagem-erro-acoes { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); }
+.mensagem-erro-detalhes, .aviso details { margin-top: var(--space-3); font-size: 14px; }
+.mensagem-erro-detalhes summary, .aviso summary { cursor: pointer; font-weight: 500; }
+.mensagem-erro-detalhes pre, .aviso pre { white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; margin: var(--space-2) 0 0; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; }
+summary:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-xs); }
+
+/* Cabeçalho de módulo */
+.tela-topo-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+
+/* Tabela: lista de dados escura no meio da tela clara (Relevo) */
+.tabela-caixa { overflow: auto; border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-raised); }
+.tabela { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; line-height: 20px; }
+.tabela th { position: sticky; top: 0; z-index: 1; background: var(--surface-sunken); text-align: left; font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-muted); padding: var(--space-3) var(--space-4); }
+.tabela td { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--field-line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tabela .alinhar-fim { text-align: right; }
+.tabela .alinhar-centro { text-align: center; }
+.tabela-marca { width: 3rem; text-align: center; }
+.tabela-marca input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+.tabela-linha { cursor: default; }
+.tabela-linha:hover { background: var(--surface-sunken); }
+.tabela-linha:focus { outline: none; }
+.tabela-linha:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+/* Linha destacada: faixa à esquerda + fundo suave; a palavra fica na coluna Situação. */
+.linha-perigo td:first-child { box-shadow: inset 4px 0 0 var(--danger); }
+.linha-perigo { background: var(--danger-soft); }
+.linha-aviso td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
+.linha-aviso { background: var(--warning-soft); }
+.linha-sucesso td:first-child { box-shadow: inset 4px 0 0 var(--success); }
+/* Selecionada: noite com texto claro, contraste forte mesmo sobre linha colorida (spec 5.15). */
+.tabela-linha.is-selecionada, .tabela-linha.is-selecionada:hover { background: var(--night); color: var(--on-night); }
+.tabela-linha.is-selecionada .ink-muted { color: var(--night-muted); }
+.tabela-linha.is-selecionada .situacao { background: var(--night-raised); color: var(--on-night); }
+.tabela-linha.is-selecionada:focus-visible { box-shadow: inset 0 0 0 3px var(--accent); }
+.tabela mark, .painel-detalhe mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
+.tabela-linha.is-selecionada mark { background: var(--night-raised); text-decoration: underline; }
+
+/* Lista + painel de detalhes lado a lado (spec 5.9) */
+.area-lista { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: var(--space-8); align-items: start; }
+.painel-detalhe { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6); border-radius: var(--radius-xl); background: var(--surface); box-shadow: var(--shadow-raised); }
+.painel-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
+.painel-titulo { margin: 0; font-size: 20px; line-height: 28px; font-weight: 500; word-break: break-word; }
+.painel-acoes { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.lista-dados { margin: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.lista-dados dt { font-size: 11px; line-height: 14px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-muted); }
+.lista-dados dd { margin: 2px 0 0; word-break: break-word; }
+
+/* Barra de ações e menu 'Mais' */
+.barra-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-bottom: var(--space-6); }
+.barra-acoes-motivo { font-size: 14px; color: var(--ink-muted); }
+.barra-acoes-resumo { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-3); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.menu-acoes { position: fixed; z-index: 50; list-style: none; margin: 0; padding: var(--space-2); min-width: 220px; max-width: 280px; border-radius: var(--radius-lg); background: var(--night); color: var(--on-night); box-shadow: var(--shadow-float); }
+.menu-acoes-item { font: inherit; font-size: 14px; width: 100%; min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.menu-acoes-item:hover, .menu-acoes-item:focus-visible { background: var(--night-raised); outline: none; }
+.menu-acoes-item:focus-visible { box-shadow: var(--focus-ring); }
+.menu-acoes-item:disabled { opacity: 0.5; cursor: not-allowed; }
+.menu-acoes-item.is-perigo { font-weight: 600; }
+.menu-acoes-atalho { color: var(--night-muted); font-size: 12px; }
+
+/* Pesquisa */
+.pesquisa { display: inline-flex; min-width: 280px; flex: 1 1 280px; max-width: 480px; }
+.pesquisa .rv-search { width: 100%; }
+
+/* Diálogo modal (spec 5.3) */
+.dialogo { border: 0; padding: var(--space-8); width: min(520px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow: auto; border-radius: var(--radius-xl); background: var(--bg); color: var(--ink); box-shadow: var(--shadow-float); }
+.dialogo-largo { width: min(840px, calc(100vw - 48px)); }
+.dialogo::backdrop { background: rgb(0 0 0 / 0.35); }
+.dialogo-titulo { margin: 0 0 var(--space-4); font-size: 22px; line-height: 30px; font-weight: 500; }
+.dialogo-corpo { display: flex; flex-direction: column; gap: var(--space-3); }
+.dialogo-corpo p { margin: 0; }
+.dialogo-acoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-4); margin-top: var(--space-8); }
+
+/* Avisos (spec 5.4 e 5.5): canto inferior direito, sem bloquear */
+.avisos { position: fixed; right: var(--space-6); bottom: var(--space-6); z-index: 60; display: flex; flex-direction: column; gap: var(--space-3); width: min(440px, calc(100vw - 48px)); pointer-events: none; }
+.aviso { pointer-events: auto; display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-3); align-items: start; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--night); color: var(--on-night); box-shadow: var(--shadow-float); }
+.aviso-icone { font-size: 20px; margin-top: 2px; }
+.aviso-sucesso .aviso-icone { color: var(--success); }
+.aviso-erro .aviso-icone { color: var(--danger); }
+.aviso-texto { margin: 0; font-size: 14px; line-height: 20px; }
+.aviso-acoes { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); }
+.aviso .rv-alert-close { color: var(--night-muted); }
+
+/* Campos (spec 5.2) */
+.formulario { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-6) var(--space-8); }
+.campo { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.campo-largo { grid-column: 1 / -1; }
+.campo-rotulo { font-size: 14px; line-height: 20px; font-weight: 500; }
+.campo-obrigatorio { color: var(--ink-muted); font-weight: 400; }
+.campo-dica { margin: 0; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.campo-erro { margin: 0; font-size: 13px; line-height: 18px; color: var(--danger-text); font-weight: 500; }
+.campo-com-erro .rv-field { box-shadow: inset 0 0 0 2px var(--danger); }
+.campo .rv-field { width: 100%; }
+.campo .rv-field input, .campo .rv-field select, .campo .rv-field textarea { width: 100%; min-width: 0; font: inherit; color: inherit; background: transparent; border: 0; outline: none; }
+.campo .rv-field:focus-within { box-shadow: var(--focus-ring); }
+.campo-linha { display: flex; align-items: center; gap: var(--space-3); }
+.campo-linha > .rv-field { flex: 1; }
+.campo-data { max-width: 180px; }
+.campo-dinheiro input, .campo-numero input { text-align: right; font-variant-numeric: tabular-nums; }
+.campo-area { height: auto; padding-top: var(--space-3); padding-bottom: var(--space-3); }
+.campo-area textarea { resize: vertical; line-height: 22px; }
+.campo-caminho input { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; }
+.campo-selecao select { cursor: pointer; }
