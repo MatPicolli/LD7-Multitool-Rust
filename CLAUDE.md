@@ -35,6 +35,8 @@ segue em uso durante a transição. Detalhes em `app/README.md` e `app/PADROES.m
   e `cargo clippy --all-targets` em `app/src-tauri`; `npm run build` em `app/`.
 - **Dados:** em desenvolvimento o app lê `app/dev-data/dados.db` (cópia, fora do
   git) ou o caminho em `LD7_DADOS`. Nunca aponte para o `dados.db` em uso.
+  Sem `dados.db` e com um em `%AppData%\LD7Multitool`, o app pergunta antes de
+  copiar (`PrimeiraExecucao.tsx`); nada é criado até a escolha.
 - **Esquema só aditivo e idempotente:** `CREATE TABLE/INDEX IF NOT EXISTS`,
   `db::adicionar_coluna`. Nada de DROP, RENAME ou mudar formato de coluna: o
   programa C# usa o mesmo arquivo. Datas `yyyy-MM-dd`, valores em texto
@@ -42,7 +44,12 @@ segue em uso durante a transição. Detalhes em `app/README.md` e `app/PADROES.m
 - **Lixeira (spec 5.18):** excluir é carimbar `excluido_em` (`lixeira::excluir`),
   nunca `DELETE`; toda consulta filtra `excluido_em = ''`, mas checagens de
   duplicidade não (a chave continua ocupada). O C# não conhece `excluido_em`:
-  o que está na Lixeira ainda aparece no programa antigo.
+  o que está na Lixeira ainda aparece no programa antigo. Na abertura, o que
+  passou de 30 dias é apagado de vez, mas só depois de gravar uma cópia em
+  `copias/dados-AAAA-MM-DD.db` (uma por dia, ficam 10).
+- **Pasta dos boletos (Q-G1):** uma só, `enviar_notas::pasta_boletos`. Com as
+  duas chaves antigas diferentes e sem escolha, devolve vazio e tudo que usa a
+  pasta fica bloqueado até a pessoa escolher em Ajustes.
 
 ## Arquitetura modular (o ponto central)
 

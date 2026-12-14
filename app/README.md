@@ -35,15 +35,15 @@ Para construir um módulo, leia [`PADROES.md`](PADROES.md).
 | `src/comum/` | Peças comuns da tela (tabela, campos, avisos, diálogos…) e a ponte com o Rust |
 | `src/telas/` | Início, Ajustes, Lixeira e uma pasta por módulo (`telas/<modulo>/index.tsx` e `Ajustes.tsx`) |
 | `src-tauri/src/db.rs` | Caminho do `dados.db`, abertura e preparação (esquema aditivo, migrações dos módulos, Lixeira) |
-| `src-tauri/src/lixeira.rs` | Lixeira (spec 5.18): excluir, restaurar, listar, apagar depois de 30 dias |
+| `src-tauri/src/lixeira.rs` | Lixeira (spec 5.18): excluir, restaurar, listar, apagar depois de 30 dias (antes grava uma cópia do banco em `copias/`, ficam as 10 mais recentes) |
 | `src-tauri/src/comum/` | Utilitários: dinheiro, datas, configuração, senhas (DPAPI), FEBRABAN, PDF, e-mail, HTTP |
 | `src-tauri/src/modulos/<modulo>/` | Regras, pendências do Início e ações de cada módulo |
 | `src-tauri/src/inicio.rs` | Tela Início: junta as pendências dos módulos, avisos do programa e 'Para começar' |
 
 ## Estado
 
-Pronto: casco (menu, atalhos, título da janela, lembrar tamanho/posição), abertura com cópia dos dados da
-versão anterior, esquema completo, Lixeira, tela Início (pendências, avisos, 'Para começar'), Ajustes,
+Pronto: casco (menu, atalhos, título da janela, lembrar tamanho/posição), abertura que pergunta antes de trazer os
+dados da versão anterior (`PrimeiraExecucao.tsx`), esquema completo, Lixeira, tela Início (pendências, avisos, 'Para começar'), Ajustes,
 peças comuns e utilitários, e os seis módulos:
 
 | Módulo | O que tem |
@@ -56,7 +56,8 @@ peças comuns e utilitários, e os seis módulos:
 | Notas de compra (6.6) | Separar fotos por fornecedor e data, prévia, juntar ou outra nota, desfazer, visualizador |
 
 A pasta dos boletos é um ajuste só (Q-G1): Enviar notas e Boletos leem `modulos::enviar_notas::pasta_boletos`
-e gravam as duas chaves antigas.
+e gravam as duas chaves antigas. Se as duas chaves apontam para pastas diferentes e ninguém escolheu, ela
+devolve vazio: importar PDFs, anexar o boleto no envio e o Início ficam bloqueados até a escolha em Ajustes.
 
 Ainda não conferido numa janela de verdade, tela por tela: foco, arrastar arquivos, layout a 200%, e os
 envios e buscas com servidores reais (os testes usam servidores falsos em 127.0.0.1).
