@@ -134,6 +134,10 @@ fn abrir_em(caminho: &Path, antigo: Option<PathBuf>, trazer: Option<bool>, agora
                 .map_err(|e| falha_abrir(caminho, &e.to_string()))?;
             true
         }
+        // O arquivo antigo sumiu depois da pergunta: não troca 'Usar dados anteriores' por um banco vazio.
+        (None, Some(true)) if !caminho.exists() => {
+            return Err("Os dados da versão anterior não estão mais onde estavam. Nada foi criado. Confira se o arquivo foi movido e abra o programa de novo.".into())
+        }
         _ => false,
     };
     let mut con = abrir_arquivo(caminho)?;
@@ -444,8 +448,12 @@ mod testes {
         drop(con);
         assert!(antigo.exists());
 
-        // Sem %AppData% (variável ausente): abre direto.
+        // O antigo sumiu depois da pergunta: 'Usar dados anteriores' não vira banco vazio.
         std::fs::remove_file(&banco).unwrap();
+        assert!(abrir_em(&banco, Some(pasta.join("sumiu.db")), Some(true), agora).is_err());
+        assert!(!banco.exists());
+
+        // Sem %AppData% (variável ausente): abre direto.
         assert!(abrir_em(&banco, None, None, agora).unwrap().perguntar.is_none());
         let _ = std::fs::remove_dir_all(&pasta);
     }

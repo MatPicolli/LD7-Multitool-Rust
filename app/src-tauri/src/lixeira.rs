@@ -208,11 +208,15 @@ fn guardar_copia(con: &Connection, pasta: &Path, dia: NaiveDate) -> Result<(), S
         con.execute("VACUUM INTO ?1", [parcial.to_string_lossy()]).map_err(|e| e.to_string())?;
         std::fs::rename(&parcial, &copia).map_err(|e| e.to_string())?;
     }
-    // A data no nome ordena por dia.
+    // Só os nomes que o programa gera (uma cópia feita à mão, como "dados-... - Copia.db", nunca é apagada);
+    // a data no nome ordena por dia.
     let mut copias: Vec<PathBuf> = std::fs::read_dir(pasta)
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("dados-") && n.ends_with(".db")))
+        .filter(|p| {
+            let dia = p.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("dados-")?.strip_suffix(".db"));
+            dia.is_some_and(|d| d.len() == 10 && NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok())
+        })
         .collect();
     copias.sort();
     for velha in &copias[..copias.len().saturating_sub(COPIAS)] {
@@ -419,14 +423,19 @@ mod testes {
             std::fs::write(pasta.join(format!("dados-2026-01-{d:02}.db")), "").unwrap();
         }
         std::fs::write(pasta.join("outro.txt"), "").unwrap();
+        // Cópia feita à mão pela pessoa: não conta nem é apagada.
+        std::fs::write(pasta.join("dados-2026-01-01 - Copia.db"), "").unwrap();
         // A do dia 12 já existe: não é refeita (continua vazia).
         guardar_copia(&con, &pasta, NaiveDate::from_ymd_opt(2026, 1, 12).unwrap()).unwrap();
         assert_eq!(std::fs::metadata(pasta.join("dados-2026-01-12.db")).unwrap().len(), 0);
         guardar_copia(&con, &pasta, NaiveDate::from_ymd_opt(2026, 1, 13).unwrap()).unwrap();
         let mut nomes: Vec<String> = std::fs::read_dir(&pasta).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         nomes.sort();
-        assert_eq!(nomes.len(), 11);
-        assert_eq!((nomes[0].as_str(), nomes[9].as_str(), nomes[10].as_str()), ("dados-2026-01-04.db", "dados-2026-01-13.db", "outro.txt"));
+        assert_eq!(nomes.len(), 12);
+        assert_eq!(
+            (nomes[0].as_str(), nomes[1].as_str(), nomes[10].as_str(), nomes[11].as_str()),
+            ("dados-2026-01-01 - Copia.db", "dados-2026-01-04.db", "dados-2026-01-13.db", "outro.txt")
+        );
         let _ = std::fs::remove_dir_all(&pasta);
     }
 
