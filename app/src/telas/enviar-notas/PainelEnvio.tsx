@@ -18,12 +18,14 @@ interface Info extends Arquivo {
   outro_codigo: string | null;
 }
 
-export default function PainelEnvio({ id, rascunho, conta, ativo, aoConfigurar, aoEditar, aoEnviado, aoVoltar, aoSujo }: {
+export default function PainelEnvio({ id, rascunho, conta, ativo, aoConfigurar, aoEscolherPasta, aoEditar, aoEnviado, aoVoltar, aoSujo }: {
   id: number;
   rascunho?: Rascunho;
   conta: Conta | null;
   ativo: boolean;
   aoConfigurar: () => void;
+  /** Abre Ajustes › Enviar notas, onde as duas pastas antigas dos boletos aparecem para a escolha. */
+  aoEscolherPasta: () => void;
   aoEditar: () => void;
   aoEnviado: (frase: string) => void;
   aoVoltar: () => void;
@@ -81,6 +83,8 @@ export default function PainelEnvio({ id, rascunho, conta, ativo, aoConfigurar, 
     }
   };
   useEffect(() => { carregar(); }, [id, rascunho]);
+  // A tela fica montada: ao voltar de Ajustes com a pasta escolhida, procura o boleto de novo (regra 14).
+  useEffect(() => { if (ativo && d?.boletos.situacao === "conflito") carregar(true); }, [ativo]);
 
   const algumAvulso = avulsos.some((a) => a.marcado);
   useEffect(() => {
@@ -170,6 +174,9 @@ export default function PainelEnvio({ id, rascunho, conta, ativo, aoConfigurar, 
           {situacao === "nao-escolhida" ? (
             <span className="en-linha"><Situacao tom="aviso">{`${pasta} ainda não foi escolhida.`}</Situacao>
               <Button variant="soft" size="sm" onClick={() => escolherPastaDe(qual === "nota" ? "notas" : "boletos")}>Escolher pasta</Button></span>
+          ) : situacao === "conflito" ? (
+            <span className="en-linha"><Situacao tom="aviso">Há duas pastas de boletos da versão anterior. Escolha qual usar.</Situacao>
+              <Button variant="soft" size="sm" onClick={aoEscolherPasta}>Escolher pasta</Button></span>
           ) : situacao === "fora-do-ar" ? (
             <span className="en-linha"><Situacao tom="perigo">{`${pasta} não está acessível agora.`}</Situacao>
               <Button variant="soft" size="sm" onClick={() => carregar(true)}>Tentar de novo</Button></span>

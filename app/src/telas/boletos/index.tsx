@@ -128,6 +128,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
   useEffect(() => {
     if (!filtro) return;
     if (filtro === "importar") return setImportacao({ reimportar: false, iniciais: null });
+    if (filtro === "escolher-pasta") return abrir("ajustes", "boletos");
     const e = ETIQUETAS[filtro];
     if (!e) return;
     mostrar({ id: filtro, rotulo: e.rotulo }, e.aba);
@@ -301,7 +302,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
     return (
       <div className="boletos">
         <Cabecalho modulo="boletos" abrir={abrir} />
-        <Importar ativo={ativo} reimportar={importacao.reimportar} iniciais={importacao.iniciais} aoVoltar={() => setImportacao(null)} aoImportado={aposImportar} />
+        <Importar ativo={ativo} reimportar={importacao.reimportar} iniciais={importacao.iniciais} aoVoltar={() => setImportacao(null)} aoImportado={aposImportar} aoEscolherPasta={() => abrir("ajustes", "boletos")} />
       </div>
     );
 

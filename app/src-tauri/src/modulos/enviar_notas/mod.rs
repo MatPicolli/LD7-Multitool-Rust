@@ -73,9 +73,12 @@ pub fn pasta_notas(con: &Connection) -> String {
 }
 
 /// 'Pasta dos boletos': `autoemail_pasta_boletos`, ou `boletos_pasta_pdfs` se só ela estiver preenchida.
-/// Se as duas estiverem preenchidas e forem diferentes, Ajustes pergunta qual usar (nunca escolhe sozinha);
-/// até lá vale a do envio, como no programa antigo.
+/// Se as duas estiverem preenchidas e forem diferentes, devolve "" até a pessoa escolher em Ajustes
+/// (regra 14, Q-G1: nunca escolhe sozinha); quem precisa da pasta olha `conflito` para dizer por quê.
 pub fn pasta_boletos(con: &Connection) -> String {
+    if conflito(con).is_some() {
+        return String::new();
+    }
     let envio = config::obter(con, "autoemail_pasta_boletos");
     if envio.trim().is_empty() { config::obter(con, "boletos_pasta_pdfs") } else { envio }
 }
@@ -312,7 +315,7 @@ fn detalhe(con: &Connection, id: i64) -> Result<Detalhe, String> {
     let boletos_de = st.query_map([id], |r| r.get(0)).and_then(|l| l.collect::<Result<Vec<String>, _>>()).map_err(|e| e.to_string())?;
     Ok(Detalhe {
         notas: pasta_arquivos(&arquivos::pdfs(&pasta_notas(con)), &codigo),
-        boletos: pasta_arquivos(&arquivos::pdfs(&pasta_boletos(con)), &codigo),
+        boletos: pasta_arquivos(&if conflito(con).is_some() { Err(Situacao::Conflito) } else { arquivos::pdfs(&pasta_boletos(con)) }, &codigo),
         id,
         codigo,
         nome,
@@ -511,17 +514,6 @@ struct Modelo {
 pub fn pendencias(con: &Connection, _hoje: NaiveDate) -> Result<Vec<Pendencia>, String> {
     let p = |frase: String, tom, acao, filtro: &str| Pendencia { modulo: "enviar-notas", frase, valor: None, tom, acao, filtro: Some(filtro.into()) };
     let mut l = Vec::new();
-    // Regra 14 (Q-G1): duas pastas de boletos diferentes da versão anterior; só a pessoa escolhe.
-    if conflito(con).is_some() {
-        l.push(Pendencia {
-            modulo: "ajustes",
-            frase: "Há duas pastas de boletos da versão anterior. Escolha qual usar".into(),
-            valor: None,
-            tom: "aviso",
-            acao: "Escolher pasta",
-            filtro: Some("enviar-notas".into()),
-        });
-    }
     let falhas: i64 = con.query_row("SELECT COUNT(*) FROM enviar_notas_falhas WHERE resolvida = 0", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if falhas > 0 {
         l.push(p(texto::plural(falhas, "envio falhou", "envios falharam"), "perigo", "Ver", "falhas"));
@@ -783,15 +775,20 @@ mod testes {
         config::definir(&con, "boletos_pasta_pdfs", "C:\\importar").unwrap();
         assert_eq!(pasta_boletos(&con), "C:\\importar");
         assert!(pastas(&con).conflito.is_none());
-        config::definir(&con, "autoemail_pasta_boletos", "C:\\importar").unwrap();
-        assert!(pastas(&con).conflito.is_none(), "iguais não são conflito");
+        config::definir(&con, "autoemail_pasta_boletos", "c:\\IMPORTAR\\").unwrap();
+        assert!(pastas(&con).conflito.is_none(), "a mesma pasta com outra caixa e barra no fim não é conflito");
+        assert_eq!(pasta_boletos(&con), "c:\\IMPORTAR\\");
         config::definir(&con, "autoemail_pasta_boletos", "C:\\enviar").unwrap();
         assert_eq!(pastas(&con).conflito, Some(("C:\\enviar".to_string(), "C:\\importar".to_string())));
-        let pend = pendencias(&con, datas::hoje()).unwrap();
-        assert_eq!((pend[0].modulo, pend[0].filtro.as_deref()), ("ajustes", Some("enviar-notas")), "o Início pergunta qual pasta usar");
+        // Sem escolha, nenhuma das duas é usada: a busca do boleto no envio fica bloqueada.
+        assert_eq!(pasta_boletos(&con), "");
+        con.execute("INSERT INTO cadastros_email (codigo, nome) VALUES ('1', 'Teste')", []).unwrap();
+        let id = con.last_insert_rowid();
+        assert_eq!(detalhe(&con, id).unwrap().boletos.situacao, Situacao::Conflito);
         salvar_pasta(&con, "boletos", p.to_str().unwrap()).unwrap();
         assert!(pastas(&con).conflito.is_none());
-        assert!(pendencias(&con, datas::hoje()).unwrap().iter().all(|x| x.modulo != "ajustes"));
+        assert_eq!(pasta_boletos(&con), p.to_str().unwrap(), "depois da escolha usa a escolhida");
+        assert_eq!(detalhe(&con, id).unwrap().boletos.situacao, Situacao::Ok);
         assert_eq!(config::obter(&con, "boletos_pasta_pdfs"), config::obter(&con, "autoemail_pasta_boletos"));
         std::fs::remove_dir_all(&p).unwrap();
     }

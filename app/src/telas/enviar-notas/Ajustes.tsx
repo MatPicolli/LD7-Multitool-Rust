@@ -60,7 +60,7 @@ function PastasCard({ atualizarInicio }: { atualizarInicio: () => void }) {
           <CampoPasta rotulo="Pasta das notas fiscais" valor={p.notas} aoMudar={(v) => salvar("notas", v)}
             dica={[frase(p.contagem_notas, "nota"), "Usada também em Boletos."].filter(Boolean).join(" ")} />
           <CampoPasta rotulo="Pasta dos boletos" valor={p.boletos} aoMudar={(v) => salvar("boletos", v)}
-            dica={[frase(p.contagem_boletos, "boleto"), "A mesma para enviar e para importar boletos."].filter(Boolean).join(" ")} />
+            dica={[frase(p.contagem_boletos, "boleto"), "A mesma para enviar e para importar boletos.", "O programa antigo também passa a usar esta pasta."].filter(Boolean).join(" ")} />
         </div>
       )}
     </Card>
