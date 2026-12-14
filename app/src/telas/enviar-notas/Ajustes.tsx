@@ -114,7 +114,8 @@ function TextoPadrao() {
   };
 
   const inserir = (etiqueta: string) => {
-    const el = ultimo.current;
+    // Sem campo escolhido ainda, insere na mensagem (o botão nunca fica sem efeito).
+    const el = ultimo.current ?? document.querySelector<HTMLTextAreaElement>("#en-modelo-corpo");
     if (!el) return;
     const [i, f] = [el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length];
     const novo = el.value.slice(0, i) + etiqueta + el.value.slice(f);

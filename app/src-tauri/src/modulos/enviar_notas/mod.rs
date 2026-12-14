@@ -90,11 +90,14 @@ struct Pastas {
     contagem_boletos: arquivos::Contagem,
 }
 
-fn pastas(con: &Connection) -> Pastas {
+fn conflito(con: &Connection) -> Option<(String, String)> {
     let (a, b) = (config::obter(con, "autoemail_pasta_boletos"), config::obter(con, "boletos_pasta_pdfs"));
-    let conflito = (!a.trim().is_empty() && !b.trim().is_empty() && a.trim() != b.trim()).then(|| (a.clone(), b.clone()));
+    (!a.trim().is_empty() && !b.trim().is_empty() && a.trim() != b.trim()).then_some((a, b))
+}
+
+fn pastas(con: &Connection) -> Pastas {
     let (notas, boletos) = (pasta_notas(con), pasta_boletos(con));
-    Pastas { contagem_notas: arquivos::contar(&notas), contagem_boletos: arquivos::contar(&boletos), notas, boletos, conflito }
+    Pastas { contagem_notas: arquivos::contar(&notas), contagem_boletos: arquivos::contar(&boletos), notas, boletos, conflito: conflito(con) }
 }
 
 /// Regra 16: pasta preenchida precisa existir; vazia é aceita. A dos boletos grava as duas chaves
@@ -326,6 +329,8 @@ struct Outro {
 struct Codigo {
     /// Já existe outro contato com este código (Q-AE6: só avisa).
     outro: Option<Outro>,
+    /// Sem contato ativo, mas há um na Lixeira com este código (5.18: oferecer 'Restaurar').
+    na_lixeira: Option<Outro>,
     /// PDFs com o código em cada pasta; None se a pasta não está disponível.
     notas: Option<usize>,
     boletos: Option<usize>,
@@ -333,15 +338,18 @@ struct Codigo {
 
 fn verificar_codigo(con: &Connection, codigo: &str, id: Option<i64>) -> Result<Codigo, String> {
     let codigo = codigo.trim();
-    let outro = con
-        .query_row(
-            "SELECT id, nome FROM cadastros_email WHERE trim(codigo) = ?1 AND excluido_em = '' AND id <> ?2 ORDER BY id LIMIT 1",
+    let achar = |lixeira: &str| {
+        con.query_row(
+            &format!("SELECT id, nome FROM cadastros_email WHERE trim(codigo) = ?1 AND excluido_em {lixeira} '' AND id <> ?2 ORDER BY excluido_em DESC, id LIMIT 1"),
             params![codigo, id.unwrap_or(0)],
             |r| Ok(Outro { id: r.get(0)?, nome: r.get(1)? }),
         )
-        .ok();
+        .ok()
+    };
+    let outro = achar("=");
+    let na_lixeira = if outro.is_none() { achar("<>") } else { None };
     let contar = |p: String| arquivos::pdfs(&p).ok().map(|t| t.iter().filter(|a| arquivos::e_do_codigo(&a.nome, codigo)).count());
-    Ok(Codigo { outro, notas: contar(pasta_notas(con)), boletos: contar(pasta_boletos(con)) })
+    Ok(Codigo { outro, na_lixeira, notas: contar(pasta_notas(con)), boletos: contar(pasta_boletos(con)) })
 }
 
 #[derive(Deserialize)]
@@ -500,6 +508,17 @@ struct Modelo {
 pub fn pendencias(con: &Connection, _hoje: NaiveDate) -> Result<Vec<Pendencia>, String> {
     let p = |frase: String, tom, acao, filtro: &str| Pendencia { modulo: "enviar-notas", frase, valor: None, tom, acao, filtro: Some(filtro.into()) };
     let mut l = Vec::new();
+    // Regra 14 (Q-G1): duas pastas de boletos diferentes da versão anterior; só a pessoa escolhe.
+    if conflito(con).is_some() {
+        l.push(Pendencia {
+            modulo: "ajustes",
+            frase: "Há duas pastas de boletos da versão anterior. Escolha qual usar".into(),
+            valor: None,
+            tom: "aviso",
+            acao: "Escolher pasta",
+            filtro: Some("enviar-notas".into()),
+        });
+    }
     let falhas: i64 = con.query_row("SELECT COUNT(*) FROM enviar_notas_falhas WHERE resolvida = 0", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if falhas > 0 {
         l.push(p(texto::plural(falhas, "envio falhou", "envios falharam"), "perigo", "Ver", "falhas"));
@@ -765,8 +784,11 @@ mod testes {
         assert!(pastas(&con).conflito.is_none(), "iguais não são conflito");
         config::definir(&con, "autoemail_pasta_boletos", "C:\\enviar").unwrap();
         assert_eq!(pastas(&con).conflito, Some(("C:\\enviar".to_string(), "C:\\importar".to_string())));
+        let pend = pendencias(&con, datas::hoje()).unwrap();
+        assert_eq!((pend[0].modulo, pend[0].filtro.as_deref()), ("ajustes", Some("enviar-notas")), "o Início pergunta qual pasta usar");
         salvar_pasta(&con, "boletos", p.to_str().unwrap()).unwrap();
         assert!(pastas(&con).conflito.is_none());
+        assert!(pendencias(&con, datas::hoje()).unwrap().iter().all(|x| x.modulo != "ajustes"));
         assert_eq!(config::obter(&con, "boletos_pasta_pdfs"), config::obter(&con, "autoemail_pasta_boletos"));
         std::fs::remove_dir_all(&p).unwrap();
     }
@@ -793,6 +815,12 @@ mod testes {
         assert!(verificar_codigo(&con, "42", Some(id)).unwrap().outro.is_none());
         // Só avisa: salvar com o mesmo código continua possível (Q-AE6).
         assert!(salvar_contato(&con, &digitado(None, "42", "OUTRA", &["o@x.com.br"], "")).unwrap().id.is_some());
+        // Código de contato na Lixeira: avisa para restaurar em vez de cadastrar de novo (5.18).
+        let velho = contato(&con, "77", "VELHA", &["v@x.com.br"]);
+        lixeira::excluir(&con, "cadastros_email", &[velho]).unwrap();
+        let v = verificar_codigo(&con, "77", None).unwrap();
+        assert_eq!((v.outro.is_none(), v.na_lixeira.map(|o| o.id)), (true, Some(velho)));
+        assert!(verificar_codigo(&con, "42", None).unwrap().na_lixeira.is_none());
         let lidos = ler_emails("a@x.com.br, joao@gmail");
         assert_eq!((lidos.validos, lidos.invalidos), (vec!["a@x.com.br".to_string()], vec!["joao@gmail".to_string()]));
         std::fs::remove_dir_all(&p).unwrap();

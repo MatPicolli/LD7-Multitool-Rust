@@ -230,7 +230,13 @@ pub fn registrar_envio(con: &Connection, r: &Registro) -> Result<(), String> {
 }
 
 /// Falhas ficam numa tabela à parte: o programa antigo lê `historico_email` como "enviados".
+/// A falha nova substitui as anteriores do mesmo e-mail: tentar 3 vezes não vira 3 pendências.
 pub fn registrar_falha(con: &Connection, r: &Registro, erro: &str) -> Result<(), String> {
+    con.execute(
+        "UPDATE enviar_notas_falhas SET resolvida = 1 WHERE resolvida = 0 AND para = ?1 AND arquivos = ?2",
+        params![r.para.join("; "), r.arquivos.join("\n")],
+    )
+    .map_err(|e| e.to_string())?;
     con.execute(
         "INSERT INTO enviar_notas_falhas (enviado_em, para, assunto, anexos, contato_id, contato, arquivos, corpo, origem, erro)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
@@ -281,6 +287,10 @@ pub fn enviar(con: &Connection, p: &Pedido) -> Result<(), String> {
         }
         Err(e) => {
             let frase = e.split(SEPARADOR).next().unwrap_or(&e);
+            // 'Tentar de novo' que falha de novo (mesmo com Para ou anexos mudados) troca a falha antiga pela nova.
+            if let Some(f) = p.falha_id {
+                con.execute("UPDATE enviar_notas_falhas SET resolvida = 1 WHERE id = ?1", [f]).map_err(|e| e.to_string())?;
+            }
             registrar_falha(con, &r, frase)?;
             Err(e)
         }
@@ -605,6 +615,16 @@ mod testes {
         assert!(l.itens[0].falhou && l.itens[0].erro.starts_with("O provedor recusou") && !l.itens[0].erro.contains(SEPARADOR));
         let antigos: i64 = con.query_row("SELECT COUNT(*) FROM historico_email", [], |r| r.get(0)).unwrap();
         assert_eq!(antigos, 0, "o programa antigo não pode ver a falha como enviada");
+
+        // Tentar de novo e falhar outra vez (pelo botão ou enviando de novo) não empilha pendências.
+        let (porta, _) = smtp_falso(true);
+        conta_local(&con, porta);
+        enviar(&con, &Pedido { falha_id: Some(l.itens[0].id), ..pedido(vec![nota.clone()]) }).unwrap_err();
+        let (porta, _) = smtp_falso(true);
+        conta_local(&con, porta);
+        enviar(&con, &pedido(vec![nota.clone()])).unwrap_err();
+        let l = enviados(&con, &FiltroEnviados { situacao: "falhou".into(), ..Default::default() }).unwrap();
+        assert_eq!(l.total, 1);
 
         let (porta, _) = smtp_falso(false);
         conta_local(&con, porta);

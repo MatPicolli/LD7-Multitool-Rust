@@ -1,7 +1,7 @@
 // Cadastrar e corrigir contato (6.1). O e-mail que ficou digitado entra ao salvar (P7).
 import { useEffect, useState } from "react";
 import { Alert, Button } from "../../relevo";
-import { CampoTexto, Confirmar, Formulario, MensagemErro, Situacao, focarPrimeiroErro, plural, useAvisos } from "../../comum";
+import { CampoTexto, Confirmar, Formulario, MensagemErro, Situacao, focarPrimeiroErro, plural, restaurarDaLixeira, useAvisos } from "../../comum";
 import { en } from "./tipos";
 
 export interface Inicial {
@@ -13,6 +13,7 @@ export interface Inicial {
 
 interface Codigo {
   outro: { id: number; nome: string } | null;
+  na_lixeira: { id: number; nome: string } | null;
   notas: number | null;
   boletos: number | null;
 }
@@ -83,6 +84,12 @@ export default function ContatoForm({ inicial, aoSalvo, aoVoltar, aoAbrirOutro, 
     }
   };
 
+  // Restaurar em vez de cadastrar de novo: traz de volta o contato com os e-mails dele.
+  const restaurar = (c: { id: number; nome: string }) =>
+    restaurarDaLixeira("cadastros_email", [c.id])
+      .then(() => { aoSujo(false); avisar(`Contato ${c.nome} restaurado.`); aoSalvo(c.id, c.nome); })
+      .catch(setErro);
+
   const voltar = () => (sujo ? setDescartar(true) : aoVoltar?.());
   const contagem = (c: Codigo) => {
     if (c.notas == null && c.boletos == null) return null;
@@ -109,6 +116,11 @@ export default function ContatoForm({ inicial, aoSalvo, aoVoltar, aoAbrirOutro, 
             {info.outro && (
               <Alert tone="warning" title={`Já existe o contato ${codigo.trim()} (${info.outro.nome}).`}>
                 <Button variant="soft" size="sm" onClick={() => aoAbrirOutro(info.outro!.id)}>Abrir esse cadastro</Button>
+              </Alert>
+            )}
+            {info.na_lixeira && (
+              <Alert tone="warning" title={`Este código é do contato ${info.na_lixeira.nome}, que está na Lixeira.`}>
+                {!inicial.id && <Button variant="soft" size="sm" onClick={() => restaurar(info.na_lixeira!)}>Restaurar</Button>}
               </Alert>
             )}
           </div>

@@ -43,16 +43,20 @@ export default function PainelEnvio({ id, rascunho, conta, ativo, aoConfigurar, 
   const [doModelo, setDoModelo] = useState<{ assunto: string; corpo: string } | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<unknown>(null);
+  /** Anexos do envio repetido que não estão mais no disco (5.12: arquivo que sumiu fica visível). */
+  const [sumidos, setSumidos] = useState<string[]>([]);
   const editadoRef = useRef(editado);
   editadoRef.current = editado;
 
   // Nota mais recente; boleto marcado só se tiver a mesma data da nota (6.1, nota e boleto juntos).
+  // Devolve os caminhos que viraram nota e boleto (o resto do rascunho entra como avulso).
   const sugerir = (det: Detalhe, anexos?: string[]) => {
     const [ns, bs] = [det.notas.arquivos, det.boletos.arquivos];
     const n = anexos ? ns.find((a) => anexos.includes(a.caminho)) : ns[0];
     setNota(n ? { arquivo: n, marcado: true } : ns[0] ? { arquivo: ns[0], marcado: false } : null);
     const b = anexos ? bs.find((a) => anexos.includes(a.caminho)) : n && bs.find((a) => a.data === n.data);
     setBoleto(b ? { arquivo: b, marcado: true } : bs[0] ? { arquivo: bs[0], marcado: false } : null);
+    return [n?.caminho, b?.caminho];
   };
 
   const carregar = async (soPastas = false) => {
@@ -60,16 +64,17 @@ export default function PainelEnvio({ id, rascunho, conta, ativo, aoConfigurar, 
     try {
       const det = await en<Detalhe>("contato", { id });
       setD(det);
-      if (soPastas) return sugerir(det);
+      if (soPastas) return void sugerir(det);
       const r = rascunho;
       const marcados = r ? det.emails.filter((e) => r.para.includes(e)) : [];
       setPara(new Set(marcados.length ? marcados : det.emails));
-      sugerir(det, r?.anexos);
+      const usados = sugerir(det, r?.anexos);
       if (r) {
         setAssunto(r.assunto);
         setCorpo(r.corpo);
-        const conhecidos = [...det.notas.arquivos, ...det.boletos.arquivos].map((a) => a.caminho);
-        await adicionar(r.anexos.filter((a) => !conhecidos.includes(a)), det.codigo);
+        const resto = r.anexos.filter((a) => !usados.includes(a));
+        const achados = await adicionar(resto, det.codigo);
+        setSumidos(resto.filter((a) => !achados.includes(a)));
       }
     } catch (e) {
       setErroCarga(e);
@@ -93,12 +98,14 @@ export default function PainelEnvio({ id, rascunho, conta, ativo, aoConfigurar, 
   useEffect(() => aoSujo(editado || avulsos.length > 0), [editado, avulsos.length]);
   useEffect(() => () => aoSujo(false), []);
 
-  async function adicionar(caminhos: string[], codigo = d?.codigo ?? "") {
+  /** Devolve os caminhos que existem no disco (os que sumiram não entram). */
+  async function adicionar(caminhos: string[], codigo = d?.codigo ?? ""): Promise<string[]> {
     const ja = [nota, boleto, ...avulsos].map((i) => i?.arquivo.caminho);
     const novos = caminhos.filter((c, i) => !ja.includes(c) && caminhos.indexOf(c) === i);
-    if (!novos.length) return;
+    if (!novos.length) return [];
     const info = await en<Info[]>("info_arquivos", { caminhos: novos, codigo });
     setAvulsos((l) => [...l, ...info.map((i) => ({ arquivo: i, marcado: !i.outro_codigo, outro_codigo: i.outro_codigo }))]);
+    return info.map((i) => i.caminho);
   }
   const escolher = async () => adicionar(await escolherArquivos("Adicionar arquivo", [], true)).catch(setErro);
 
@@ -143,7 +150,11 @@ export default function PainelEnvio({ id, rascunho, conta, ativo, aoConfigurar, 
       setEnviando(false);
     }
   };
-  useAtalhos(ativo, { "Ctrl+Enter": enviar });
+  useAtalhos(ativo, {
+    "Ctrl+Enter": enviar,
+    // Esc numa janela aberta por cima é dela; durante o envio, Voltar fica bloqueado.
+    Escape: () => { if (!enviando && !document.querySelector("dialog[open]")) aoVoltar(); },
+  });
 
   const rotulo = `Enviar para ${plural(listaPara.length, "e-mail", "e-mails")}, ${plural(anexos.length, "anexo", "anexos")}`;
   if (erroCarga) return <PainelDetalhe titulo="Enviar nota" aoFechar={aoVoltar}><MensagemErro erro={erroCarga} acoes={<Button variant="soft" size="sm" onClick={() => carregar()}>Tentar de novo</Button>} /></PainelDetalhe>;
@@ -239,6 +250,12 @@ export default function PainelEnvio({ id, rascunho, conta, ativo, aoConfigurar, 
             </li>
           ))}
         </ul>
+        {sumidos.map((s) => (
+          <span key={s} className="en-linha" title={s}>
+            <Situacao tom="aviso">{`PDF não encontrado na pasta: ${s.split(/[\\/]/).pop()}`}</Situacao>
+            <Button variant="soft" size="sm" onClick={() => { setSumidos((l) => l.filter((x) => x !== s)); escolher(); }}>Procurar arquivo</Button>
+          </span>
+        ))}
         <div className="en-soltar">
           {!avulsos.length && <p className="ink-muted">Arraste arquivos aqui ou clique em Adicionar arquivo.</p>}
           <Button variant="soft" size="sm" icon="plus" onClick={escolher}>Adicionar arquivo</Button>
@@ -260,6 +277,7 @@ export default function PainelEnvio({ id, rascunho, conta, ativo, aoConfigurar, 
           acoes={<>
             <Button variant="soft" size="sm" onClick={enviar} disabled={!!motivo || enviando}>Tentar de novo</Button>
             {/senha/i.test(String(erro)) && <Button variant="soft" size="sm" onClick={aoConfigurar}>Corrigir senha</Button>}
+            {/endereço/i.test(String(erro)) && <Button variant="soft" size="sm" onClick={aoEditar}>Editar contato</Button>}
             {/não está mais na pasta/.test(String(erro)) && <Button variant="soft" size="sm" onClick={() => carregar(true)}>Atualizar arquivos</Button>}
           </>} />
       )}

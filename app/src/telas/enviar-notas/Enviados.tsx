@@ -86,7 +86,7 @@ export default function Enviados({ ativo, situacaoPedida, pedido, aoReenviar, at
               <ListaDados itens={[
                 ["Situação", atual.falhou ? <Situacao tom="perigo">Falhou</Situacao> : <Situacao tom="sucesso">Enviado</Situacao>],
                 ...(atual.falhou ? [["Motivo", atual.erro] as [string, string]] : []),
-                ["Contato", atual.contato],
+                ["Contato", atual.contato || "Não registrado"],
                 ["Para", atual.para],
                 ["Anexos", atual.nomes.length ? <ul className="en-lista-simples">{atual.nomes.map((n) => <li key={n}>{n}</li>)}</ul> : plural(atual.anexos, "anexo", "anexos")],
                 ["Veio de", VEIO_DE[atual.origem] ?? ""],

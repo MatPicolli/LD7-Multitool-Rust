@@ -1,6 +1,6 @@
 // Assistente 'Configurar envio' (6.1): e-mail + senha + 'Testar e salvar'; o técnico fica em 'Avançado'.
 // Usado em Ajustes e por cima do painel de envio. A conta é a mesma dos Boletos.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../../relevo";
 import { CampoNumero, CampoSelecao, CampoSenha, CampoTexto, Formulario, MensagemErro, Situacao, abrirSite, useAvisos } from "../../comum";
 import { en, type Conta, type Provedor } from "./tipos";
@@ -21,10 +21,14 @@ export default function ContaEnvio({ aoSalvo }: { aoSalvo?: (c: Conta) => void }
   const [erro, setErro] = useState<unknown>(null);
   const [ocupado, setOcupado] = useState<"testar" | "salvar" | null>(null);
 
+  // O que foi preenchido sozinho pode ser trocado sozinho ao mudar o e-mail; o digitado à mão, nunca.
+  const auto = useRef({ servidor: "", usuario: "" });
   const carregar = (t: Conta) => {
     setGuardada(t);
     setC({ remetente: t.remetente, servidor: t.servidor, porta: String(t.porta || 587), ssl: t.ssl, usuario: t.usuario });
     setSenha("");
+    auto.current.usuario = t.usuario === t.remetente ? t.usuario : "";
+    en<Provedor | null>("provedor", { email: t.remetente }).then((p) => { auto.current.servidor = p?.servidor === t.servidor ? t.servidor : ""; }).catch(() => {});
   };
   useEffect(() => {
     en<Conta>("conta").then(carregar).catch(setErro);
@@ -43,17 +47,24 @@ export default function ContaEnvio({ aoSalvo }: { aoSalvo?: (c: Conta) => void }
     if (lidos.invalidos.length || lidos.validos.length !== 1) return setErroEmail(`"${r}" parece incompleto. Um e-mail tem o formato nome@empresa.com.br.`);
     setErroEmail(null);
     const p = await en<Provedor | null>("provedor", { email: r });
-    const automatico = !c.servidor || c.servidor === provedor?.servidor;
-    if (p && automatico) setC((x) => ({ ...x, servidor: p.servidor, porta: String(p.porta), ssl: p.ssl, usuario: !x.usuario || x.usuario === guardada?.usuario ? r : x.usuario }));
+    if (p && (!c.servidor || c.servidor === auto.current.servidor)) {
+      auto.current.servidor = p.servidor;
+      setC((x) => ({ ...x, servidor: p.servidor, porta: String(p.porta), ssl: p.ssl }));
+    }
     if (!p && !c.servidor) setAvancado(true);
-    if (!c.usuario) setC((x) => ({ ...x, usuario: r }));
+    if (!c.usuario || c.usuario === auto.current.usuario) {
+      auto.current.usuario = r;
+      setC((x) => ({ ...x, usuario: r }));
+    }
   };
 
   const salvar = async (testar: boolean) => {
     setErro(null);
     setOcupado(testar ? "testar" : "salvar");
     try {
-      const t = await en<Conta>("salvar_conta", { conta: { ...c, porta: Number(c.porta) || 0, senha }, testar });
+      // Porta fora de 1–65535 vai como 0 para o Rust responder com a frase da porta.
+      const porta = Number(c.porta) > 65535 ? 0 : Number(c.porta) || 0;
+      const t = await en<Conta>("salvar_conta", { conta: { ...c, porta, senha }, testar });
       carregar(t);
       avisar(testar ? `Envio configurado. Mandamos um e-mail de teste para ${t.remetente}.` : "Conta de envio salva sem testar. O envio pode falhar se algo estiver errado.");
       aoSalvo?.(t);

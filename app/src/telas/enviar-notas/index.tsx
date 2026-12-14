@@ -46,7 +46,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
   const [semContato, setSemContato] = useState<SemContato[] | null>(null);
   const [verSemContato, setVerSemContato] = useState(false);
   const [excluir, setExcluir] = useState<Detalhe | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; linha: Linha } | null>(null);
   const [ajuda, setAjuda] = useState(false);
   const [situacaoEnviados, setSituacaoEnviados] = useState("");
 
@@ -220,7 +220,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
                   if (id === undefined) return guardar(() => { setSel(s); setPainel({ modo: "nenhum" }); });
                   mostrar(id);
                 }}
-                aoAtivar={(c) => abrirEnvio(c.id)} aoExcluir={() => selecionado && pedirExclusao(selecionado.id)} aoMenu={(_, pos) => setMenu(pos)}
+                aoAtivar={(c) => abrirEnvio(c.id)} aoExcluir={() => selecionado && pedirExclusao(selecionado.id)} aoMenu={(linha, pos) => setMenu({ ...pos, linha })}
                 destaque={(c) => (c.nao_enviada ? "aviso" : undefined)} vazio={vazio} />
               {painel.modo === "novo" && (
                 <PainelDetalhe titulo="Cadastrar contato" aoFechar={() => guardar(() => setPainel({ modo: "nenhum" }))}>
@@ -254,7 +254,8 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
         </>
       )}
 
-      {menu && <Menu acoes={acoesContato(selecionado)} posicao={menu} aoFechar={() => setMenu(null)} />}
+      {/* A linha do clique-direito: se havia algo não salvo, a seleção não muda e o menu não pode agir sobre outro contato. */}
+      {menu && <Menu acoes={acoesContato(menu.linha)} posicao={menu} aoFechar={() => setMenu(null)} />}
 
       <Dialogo aberto={configurar} titulo="Configurar envio" largo aoVoltar={() => setConfigurar(false)}>
         <ContaEnvio aoSalvo={(c) => { setConta(c); setConfigurar(false); atualizarInicio(); }} />
@@ -264,7 +265,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
         aoVoltar={() => setExcluir(null)} aoConfirmar={confirmarExclusao}>
         {excluir && (
           <p>
-            Ele e {plural(excluir.emails.length, "o e-mail", "os e-mails")} dele vão para a Lixeira e podem ser restaurados por 30 dias. O histórico de envios continua.
+            {excluir.emails.length === 0 ? "Ele vai para a Lixeira e pode ser restaurado" : `Ele e ${excluir.emails.length === 1 ? "o e-mail" : `os ${excluir.emails.length} e-mails`} dele vão para a Lixeira e podem ser restaurados`} por 30 dias. O histórico de envios continua.
             {excluir.boletos_de.length > 0 && ` Ele também deixa de ser sugerido para os boletos de ${juntar(excluir.boletos_de)}.`}
           </p>
         )}
