@@ -219,8 +219,11 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
   // Parcelas recém-criadas: limpa filtros que as esconderiam e as seleciona.
   const mostrarNovas = (ids: number[]) => {
     limparFiltros();
-    setSel(new Set(ids));
-    setEditando(false);
+    // Com correção não salva no painel, ela fica: as novas só aparecem na lista.
+    if (!sujo.current) {
+      setSel(new Set(ids));
+      setEditando(false);
+    }
     depois();
   };
 

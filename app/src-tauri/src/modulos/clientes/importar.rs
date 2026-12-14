@@ -520,14 +520,16 @@ mod testes {
 
         // Mexido depois da importação fica, e o representante que ele usa também.
         con.execute("UPDATE clientes SET telefone1 = '1133334444' WHERE id = ?1", [r.clientes[0]]).unwrap();
+        // Mandado para a Lixeira também conta como mexido: não some de vez.
+        crate::lixeira::excluir(&con, "clientes", &[r.clientes[1]]).unwrap();
         assert_eq!(
             desfazer(&con, &r).unwrap(),
-            "Importação desfeita, mas 1 cliente ficou porque mudou depois da importação. 1 representante criado nela ficou porque está em uso ou mudou."
+            "Importação desfeita, mas 2 clientes ficaram porque mudaram depois da importação. 1 representante criado nela ficou porque está em uso ou mudou."
         );
-        assert_eq!((contar("SELECT COUNT(*) FROM clientes"), contar("SELECT COUNT(*) FROM representantes")), (1, 1));
+        assert_eq!((contar("SELECT COUNT(*) FROM clientes"), contar("SELECT COUNT(*) FROM representantes")), (2, 1));
         // Desfazer de novo não apaga o que ficou.
         desfazer(&con, &r).unwrap();
-        assert_eq!(contar("SELECT COUNT(*) FROM clientes"), 1);
+        assert_eq!(contar("SELECT COUNT(*) FROM clientes"), 2);
         let _ = std::fs::remove_file(caminho);
     }
 

@@ -50,6 +50,15 @@ export function Painel({ parcela, mesma, editando, aplicarTodas, setEditando, ao
     setErros({});
     setErro(null);
   }, [parcela.id, editando, aplicarTodas]);
+  // A parcela mudou por fora (Marcar recebida, Desfazer...): o que a pessoa não mexeu acompanha, para salvar
+  // não devolver o valor antigo; o que ela digitou fica.
+  const atual = JSON.stringify(paraEdicao(parcela));
+  useEffect(() => {
+    const x: Edicao = JSON.parse(atual);
+    const k = Object.keys(x) as (keyof Edicao)[];
+    setE((a) => Object.fromEntries(k.map((c) => [c, a[c] === inicio[c] ? x[c] : a[c]])) as Edicao);
+    setInicio(x);
+  }, [atual]);
 
   const sujo = editando && (aplicar !== aplicarTodas || JSON.stringify(e) !== JSON.stringify(inicio));
   useEffect(() => aoSujo(sujo), [sujo]);
