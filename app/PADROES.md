@@ -129,7 +129,7 @@ Uma `Pendencia` só existe com quantidade > 0. `filtro` diz como a tela do módu
 
 | Módulo | Filtros |
 |---|---|
-| boletos | `vencidos`, `vencendo`, `protestados`, `conferir`, `sem-pdf`, `sem-nota`, `nao-enviados`, `importar` |
+| boletos | `vencidos`, `vencendo`, `protestados`, `conferir`, `sem-pdf`, `sem-nota`, `nao-enviados`, `importar`, `escolher-pasta` (vai a Ajustes › Boletos para escolher entre as duas pastas antigas) |
 | despesas | `vencidas`, `vencendo`, `faltam`, `completar`, `atencao`, `senhas` (itens com senha ilegível) |
 | comissoes | `a-pagar-vendedor`, `vencidas`, `vencendo`, `fechar-mes` (abre o Fechar mês), `importar` (Para começar) |
 | enviar-notas | `cadastrar` (Para começar), `nao-enviadas`, `sem-contato`, `falhas`, `repetidos`, `enviados` (aba Enviados; usado pelo 'Ver enviados' de Boletos) |

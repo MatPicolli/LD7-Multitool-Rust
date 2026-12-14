@@ -120,7 +120,6 @@ export interface Inicio {
   lixeira: number;
 }
 
-export const abrirPrograma = () => invoke<{ caminho: string }>("abrir_programa");
 export const pendenciasInicio = () => invoke<Inicio>("pendencias_inicio");
 export const pularPasso = (id: string) => invoke<void>("pular_passo", { id });
 export const retomarParaComecar = () => invoke<void>("retomar_para_comecar");

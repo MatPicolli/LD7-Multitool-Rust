@@ -1,7 +1,7 @@
 // Enviar boleto por e-mail (spec 6.2 'Enviar boleto'). Usa a conta de envio do Enviar notas.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Alert, Button, Checkbox } from "../../relevo";
-import { CampoAreaTexto, CampoTexto, Dialogo, MensagemErro, casa, escolherArquivos, isoParaBr, plural, reais, type PropsTela } from "../../comum";
+import { CampoAreaTexto, CampoTexto, Confirmar, Dialogo, MensagemErro, casa, escolherArquivos, isoParaBr, plural, reais, type PropsTela } from "../../comum";
 import { boletos, type Linha } from "./tipos";
 
 interface Contato {
@@ -42,6 +42,9 @@ export default function Enviar({ boleto, abrir, aoFechar, aoEnviado }: {
   const [corpo, setCorpo] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<unknown>(null);
+  // Para, assunto e mensagem como vieram; Esc/Voltar só perguntam se a pessoa mexeu (spec 4.2).
+  const [inicial, setInicial] = useState("");
+  const [sairDepois, setSairDepois] = useState<(() => void) | null>(null);
   const idSugestoes = useId();
   const campoPara = useRef<HTMLDivElement>(null);
 
@@ -56,6 +59,7 @@ export default function Enviar({ boleto, abrir, aoFechar, aoEnviado }: {
       setCorpo(r.corpo);
       setAnexarNota(!!r.nota);
       const l = r.contatos.find((c) => c.id === r.lembrado);
+      setInicial(JSON.stringify([l?.emails ?? [], r.assunto, r.corpo]));
       // Lembrança (regra 23): traz todos os e-mails do contato usado da última vez.
       if (l) {
         setPara(l.emails);
@@ -67,6 +71,9 @@ export default function Enviar({ boleto, abrir, aoFechar, aoEnviado }: {
     }
   }
   useEffect(() => { carregar(); }, [boleto.id]);
+
+  const mudou = p !== null && (digitado.trim() !== "" || JSON.stringify([para, assunto, corpo]) !== inicial);
+  const sair = (f: () => void) => (mudou && !enviando ? setSairDepois(() => f) : f());
 
   // Sem pesquisa nada aparece (e nada vem escolhido sozinho).
   const sugestoes = useMemo(
@@ -124,7 +131,8 @@ export default function Enviar({ boleto, abrir, aoFechar, aoEnviado }: {
   const nAnexos = (p?.pdf ? 1 : 0) + (anexarNota && p?.nota ? 1 : 0);
 
   return (
-    <Dialogo aberto largo titulo="Enviar boleto" aoVoltar={aoFechar}
+    <>
+    <Dialogo aberto largo titulo="Enviar boleto" aoVoltar={() => sair(aoFechar)}
       acoes={p && (
         <>
           {semPdf && <Button variant="soft" size="sm" disabled={enviando || total === 0 || !p.conta_configurada} onClick={() => enviar(true)}>Enviar sem o boleto</Button>}
@@ -234,7 +242,7 @@ export default function Enviar({ boleto, abrir, aoFechar, aoEnviado }: {
               <summary>Ver mensagem</summary>
               <CampoTexto rotulo="Assunto" valor={assunto} aoMudar={setAssunto} />
               <CampoAreaTexto rotulo="Mensagem" valor={corpo} aoMudar={setCorpo} linhas={5} />
-              <Button variant="soft" size="sm" onClick={() => { aoFechar(); abrir("ajustes", "boletos"); }}>Mudar texto padrão</Button>
+              <Button variant="soft" size="sm" onClick={() => sair(() => { aoFechar(); abrir("ajustes", "boletos"); })}>Mudar texto padrão</Button>
             </details>
 
             {erro !== null && (
@@ -246,5 +254,10 @@ export default function Enviar({ boleto, abrir, aoFechar, aoEnviado }: {
         )}
       </div>
     </Dialogo>
+    <Confirmar aberto={sairDepois !== null} titulo="Descartar este envio?" perigo="Descartar envio"
+      aoConfirmar={() => { const f = sairDepois; setSairDepois(null); f?.(); }} aoVoltar={() => setSairDepois(null)}>
+      <p>O que você mudou em 'Para' e na mensagem se perde. Nada foi enviado.</p>
+    </Confirmar>
+    </>
   );
 }
