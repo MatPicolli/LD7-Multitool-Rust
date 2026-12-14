@@ -1,0 +1,71 @@
+/* Notas de compra (spec 6.6). Só tokens do Relevo. */
+
+.nc-primeira { max-width: 560px; margin: var(--space-12) auto; }
+
+.nc-area { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: var(--space-8); align-items: start; }
+.nc-galeria-topo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.nc-etiqueta { display: inline-flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4); border-radius: var(--radius-full); background: var(--accent-soft); font-size: 14px; font-weight: 500; }
+.nc-resumo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-4) 0 0; font-weight: 500; }
+.nc-instrucao { margin: var(--space-2) 0 var(--space-4); color: var(--ink-muted); font-size: 14px; }
+
+/* Galeria */
+.nc-fotos { list-style: none; margin: 0; padding: var(--space-2); display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-6); }
+.nc-foto { position: relative; }
+.nc-foto-alvo { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-2); width: 100%; padding: var(--space-2); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-raised-sm); cursor: pointer; }
+.nc-foto-alvo:focus-visible { box-shadow: var(--focus-ring), var(--shadow-raised-sm); }
+.nc-foto-quadro { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 1; border-radius: var(--radius-md); background: var(--surface-sunken); overflow: hidden; text-align: center; }
+.nc-foto-quadro img { width: 100%; height: 100%; object-fit: contain; }
+.nc-foto-quadro .situacao { white-space: normal; margin: var(--space-2); }
+.nc-carregando { font-size: 13px; color: var(--ink-muted); }
+.nc-foto-nome { font-size: 12px; line-height: 16px; color: var(--ink-muted); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Marcada: contorno grosso + selo por cima da imagem (não só cor). */
+.nc-foto.is-marcada .nc-foto-alvo { background: var(--night); box-shadow: inset 0 0 0 4px var(--accent), var(--shadow-raised-sm); }
+.nc-foto.is-marcada .nc-foto-alvo:focus-visible { box-shadow: var(--focus-ring), inset 0 0 0 4px var(--accent); }
+.nc-foto.is-marcada .nc-foto-nome { color: var(--on-night); }
+.nc-selo { position: absolute; top: var(--space-2); left: var(--space-2); z-index: 1; padding: 2px var(--space-3); border-radius: var(--radius-full); background: linear-gradient(90deg, var(--action-start), var(--action-end)); color: var(--on-action); font-size: 13px; font-weight: 600; }
+.nc-foto-acoes { position: absolute; top: var(--space-3); right: var(--space-3); display: none; flex-direction: column; gap: var(--space-2); }
+.nc-foto:hover .nc-foto-acoes, .nc-foto:focus-within .nc-foto-acoes { display: flex; }
+
+/* Painel 'Nova nota' */
+.nc-painel { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6); border-radius: var(--radius-xl); background: var(--surface); box-shadow: var(--shadow-raised); }
+.nc-painel > .rv-btn { align-self: flex-start; }
+.nc-contagem { margin: 0; font-weight: 500; }
+.nc-paginas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); max-height: 320px; overflow: auto; }
+.nc-pagina { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--space-2) var(--space-3); align-items: center; padding: var(--space-2); border-radius: var(--radius-md); background: var(--surface-sunken); cursor: grab; }
+.nc-pagina:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.nc-pagina-mini { display: block; width: 48px; height: 48px; border-radius: var(--radius-xs); background: var(--bg); overflow: hidden; }
+.nc-pagina-mini img { width: 100%; height: 100%; object-fit: cover; }
+.nc-pagina-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.nc-pagina-acoes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+.nc-fornecedor { position: relative; }
+.nc-sugestoes { position: absolute; z-index: 20; top: 76px; left: 0; right: 0; list-style: none; margin: 0; padding: var(--space-2); max-height: 260px; overflow: auto; border-radius: var(--radius-lg); background: var(--night); color: var(--on-night); box-shadow: var(--shadow-float); }
+.nc-sugestoes li { padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); cursor: pointer; font-size: 14px; }
+.nc-sugestoes li:hover, .nc-sugestoes li.is-ativa { background: var(--night-raised); }
+.nc-sugestoes mark { background: var(--night-raised); color: inherit; text-decoration: underline; }
+.nc-parecidos { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+.nc-previa { margin: 0; padding: var(--space-4); border: 0; border-radius: var(--radius-md); background: var(--accent-soft); font-size: 14px; display: flex; flex-direction: column; gap: var(--space-3); }
+.nc-previa legend { float: left; width: 100%; padding: 0; font-weight: 500; }
+.nc-previa-nota { display: flex; gap: var(--space-3); align-items: flex-start; }
+.nc-opcao { display: flex; gap: var(--space-2); align-items: flex-start; cursor: pointer; }
+.nc-opcao input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--accent); flex: none; }
+.nc-opcao input:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-full); }
+.nc-guardar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+
+/* Visualizador (regra 10): painel ao lado da galeria, não modal */
+.nc-visor { display: flex; flex-direction: column; gap: var(--space-3); }
+.nc-visor-barra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.nc-visor-nome { flex-basis: 100%; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-visor-zoom { min-width: 4ch; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.nc-visor-area { position: relative; height: calc(100vh - 300px); min-height: 260px; overflow: hidden; border-radius: var(--radius-lg); background: var(--night); cursor: grab; touch-action: none; }
+.nc-visor-area:active { cursor: grabbing; }
+.nc-visor-area:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.nc-visor-area img { position: absolute; top: 0; left: 0; max-width: none; transform-origin: 0 0; user-select: none; }
+.nc-visor-carregando { margin: var(--space-6); color: var(--night-muted); }
+.nc-visor-erro { padding: var(--space-6); background: var(--bg); height: 100%; box-sizing: border-box; }
+
+@media (max-width: 900px) {
+  .nc-area { grid-template-columns: 1fr; }
+  .nc-painel { position: static; }
+}
