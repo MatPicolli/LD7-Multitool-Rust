@@ -194,7 +194,7 @@ mod testes {
         assert!(r.falhas.is_empty(), "{:?}", r.falhas);
         assert_eq!(r.pendencias.len(), 1);
         assert_eq!(r.pendencias[0].filtro.as_deref(), Some("vencidos"));
-        assert_eq!(r.verificados, vec!["boletos", "despesas", "notas-compra", "comissoes"]);
+        assert_eq!(r.verificados, vec!["boletos", "despesas", "notas-compra", "clientes", "comissoes"]);
         let avisos: Vec<(&str, &str)> = r.avisos.iter().map(|a| (a.frase.as_str(), a.acao)).collect();
         assert_eq!(avisos, vec![
             ("O envio de e-mails ainda não foi configurado", "Configurar envio"),
