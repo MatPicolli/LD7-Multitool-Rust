@@ -26,16 +26,18 @@ function item(c: Candidato): Item {
   return { ...c, marcado: !c.nao_lidos && !c.duplicata, valorTexto: c.valor ? numero(c.valor) : "", vencTexto: isoParaBr(c.validade) };
 }
 
-export default function Importar({ ativo, reimportar, iniciais, aoVoltar, aoImportado }: {
+export default function Importar({ ativo, reimportar, iniciais, aoVoltar, aoImportado, aoEscolherPasta }: {
   ativo: boolean;
   reimportar: boolean;
   /** Candidatos já lidos (PDF com várias parcelas escolhido em 'Lançar boleto'). */
   iniciais: Candidato[] | null;
   aoVoltar: () => void;
   aoImportado: (r: Resultado, itens: number) => void;
+  /** Abre Ajustes › Boletos para escolher entre as duas pastas antigas (regra 14). */
+  aoEscolherPasta: () => void;
 }) {
   const [pastas, setPastas] = useState<Pastas | null>(null);
-  const [fase, setFase] = useState<"pasta" | "sem-pasta" | "pasta-sumiu" | "lendo" | "nada" | "conferir">(iniciais ? "conferir" : "pasta");
+  const [fase, setFase] = useState<"pasta" | "sem-pasta" | "conflito" | "pasta-sumiu" | "lendo" | "nada" | "conferir">(iniciais ? "conferir" : "pasta");
   const [itens, setItens] = useState<Item[]>(iniciais?.map(item) ?? []);
   const [lidos, setLidos] = useState({ feitos: 0, total: 0, arquivos: 0, jaImportados: 0 });
   const [erro, setErro] = useState<unknown>(null);
@@ -47,6 +49,7 @@ export default function Importar({ ativo, reimportar, iniciais, aoVoltar, aoImpo
     try {
       const p = await boletos<Pastas>("pastas");
       setPastas(p);
+      if (p.conflito) return setFase("conflito");
       if (!p.boletos) return setFase("sem-pasta");
       const a = await boletos<{ pasta: string; arquivos: string[]; ja_importados: number }>("arquivos", { reimportar });
       if (!a.arquivos.length && !(await pastaOk(p.boletos))) return setFase("pasta-sumiu");
@@ -138,6 +141,10 @@ export default function Importar({ ativo, reimportar, iniciais, aoVoltar, aoImpo
   if (fase === "sem-pasta")
     return <>{topo}<EstadoVazio caso="configurar" titulo="De qual pasta vêm os PDFs dos boletos?" texto="É a mesma pasta usada em Enviar notas para mandar o boleto."
       acoes={<Button variant="primary" size="sm" onClick={escolher}>Escolher pasta</Button>} />{erro !== null && <MensagemErro erro={erro} />}</>;
+  if (fase === "conflito")
+    return <>{topo}<EstadoVazio caso="configurar" titulo="Há duas pastas de boletos da versão anterior. Escolha qual usar."
+      texto={`Agora é uma pasta só, para enviar e para importar. Importação: ${pastas?.conflito?.[0]}. Enviar notas: ${pastas?.conflito?.[1]}.`}
+      acoes={<Button variant="primary" size="sm" onClick={aoEscolherPasta}>Escolher pasta</Button>} /></>;
   if (fase === "pasta-sumiu")
     return <>{topo}<EstadoVazio caso="fora-do-ar" titulo={`A pasta ${pastas?.boletos} não foi encontrada.`} texto="Pode ter sido renomeada ou estar num disco desconectado."
       acoes={<><Button variant="soft" size="sm" onClick={escolher}>Escolher outra pasta</Button><Button variant="soft" size="sm" onClick={comecar}>Tentar de novo</Button></>} /></>;

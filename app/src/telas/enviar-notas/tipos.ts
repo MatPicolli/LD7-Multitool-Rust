@@ -3,7 +3,7 @@ import { chamar, isoParaBr } from "../../comum";
 
 export const en = <T,>(acao: string, args: Record<string, unknown> = {}) => chamar<T>("enviar-notas", acao, args);
 
-export type SituacaoPasta = "nao-escolhida" | "fora-do-ar" | "ok";
+export type SituacaoPasta = "nao-escolhida" | "fora-do-ar" | "conflito" | "ok";
 
 export interface Arquivo {
   caminho: string;

@@ -25,6 +25,8 @@ pub struct Arquivo {
 pub enum Situacao {
     NaoEscolhida,
     ForaDoAr,
+    /// Pasta dos boletos com as duas chaves antigas diferentes e sem escolha (regra 14).
+    Conflito,
     Ok,
 }
 

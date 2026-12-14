@@ -9,7 +9,8 @@
 //! a busca automática não mexe).
 //!
 //! Filtros com que a tela abre: `vencidos`, `vencendo`, `protestados`, `importar` (abre a importação),
-//! `conferir`, `sem-pdf`, `sem-nota` e `nao-enviados`.
+//! `conferir`, `sem-pdf`, `sem-nota`, `nao-enviados` e `escolher-pasta` (vai direto a Ajustes › Boletos,
+//! onde as duas pastas antigas aparecem para a escolha, regra 14).
 
 mod envio;
 mod importar;
@@ -350,12 +351,14 @@ fn restaurar_estados(con: &Connection, antes: &[Antes]) -> Result<(), String> {
 
 // ——— Pastas (Q-G1: uma 'Pasta dos boletos' só) ———
 
+const CONFLITO: &str = "Há duas pastas de boletos da versão anterior. Escolha qual usar";
+
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Pastas {
     pub boletos: String,
     pub notas: String,
     /// As duas chaves antigas preenchidas com pastas diferentes: (importação, Enviar notas).
-    /// A tela pergunta qual usar (6.1 regra 14); até lá vale a do Enviar notas, nos dois módulos.
+    /// A tela pergunta qual usar (6.1 regra 14); até lá `boletos` vem vazia e importar fica bloqueado.
     pub conflito: Option<(String, String)>,
 }
 
@@ -425,7 +428,12 @@ pub fn pendencias(con: &Connection, hoje: NaiveDate) -> Result<Vec<Pendencia>, S
     let sem_pdf = consultar(con, "excluido_em = '' AND estado IN (0, 3)", [])?.iter().filter(|b| existe(&b.caminho_arquivo, &mut pastas_vistas) == Some(false)).count() as i64;
     // Só os a receber: é para mandar ao cliente que a nota importa.
     let (sem_nota, _) = contar_e_somar(con, "SELECT valor FROM boletos WHERE excluido_em = '' AND estado IN (0, 3) AND nfe_referente <> '' AND caminho_nfe = ''", &[])?;
-    let pasta = pastas(con).boletos;
+    let pastas = pastas(con);
+    // Regra 14: com as duas pastas antigas diferentes, 'PDFs novos' não conta de nenhuma; pede a escolha.
+    if pastas.conflito.is_some() {
+        p.push(Pendencia { modulo: "boletos", frase: CONFLITO.into(), valor: None, tom: "aviso", acao: "Escolher pasta", filtro: Some("escolher-pasta".into()) });
+    }
+    let pasta = pastas.boletos;
     let novos = if !pasta.is_empty() && Path::new(&pasta).is_dir() { importar::arquivos(con, &pasta, false)?.arquivos.len() as i64 } else { 0 };
     for (n, acao, filtro, frase) in [
         (conferir, "Conferir", "conferir", format!("{} de conferência", plural(conferir, "boleto precisa", "boletos precisam"))),
@@ -497,7 +505,14 @@ pub async fn boletos(_app: tauri::AppHandle, acao: String, args: Value) -> Resul
         }
         "arquivos" => {
             let reimportar = arg::<Option<bool>>(&args, "reimportar")?.unwrap_or(false);
-            json(db::no_banco(move |con| importar::arquivos(con, &pastas(con).boletos, reimportar)).await?)
+            json(db::no_banco(move |con| {
+                let p = pastas(con);
+                if p.conflito.is_some() {
+                    return Err(format!("{CONFLITO} em Ajustes › Boletos. Nada foi importado."));
+                }
+                importar::arquivos(con, &p.boletos, reimportar)
+            })
+            .await?)
         }
         "ler_pdf" => {
             let caminho: String = arg(&args, "caminho")?;
@@ -755,7 +770,12 @@ pub(crate) mod testes {
         assert_eq!(pastas(&con).conflito, None); // a mesma pasta escrita diferente
         config::definir(&con, "boletos_pasta_pdfs", "D:\\Importar").unwrap();
         let p = pastas(&con);
-        assert_eq!((p.boletos.as_str(), p.conflito), ("C:\\Boletos", Some(("D:\\Importar".into(), "C:\\Boletos".into()))));
+        // Regra 14: sem escolha, nenhuma das duas vale; 'PDFs novos' vira o pedido de escolha.
+        assert_eq!((p.boletos.as_str(), p.conflito), ("", Some(("D:\\Importar".into(), "C:\\Boletos".into()))));
+        let escolher = |con: &Connection| pendencias(con, dia(2026, 12, 9)).unwrap().into_iter().filter(|x| x.filtro.as_deref() == Some("escolher-pasta")).count();
+        assert_eq!(escolher(&con), 1);
+        salvar_pastas(&con, None, Some("")).unwrap(); // salvar só a pasta das notas não escolhe nada
+        assert!(pastas(&con).conflito.is_some());
 
         // Regra 26: preenchida e inexistente é recusada; vazia é aceita.
         assert!(salvar_pastas(&con, Some("Z:\\nao\\existe"), None).unwrap_err().starts_with("Não encontramos a pasta Z:"));
@@ -764,6 +784,8 @@ pub(crate) mod testes {
         salvar_pastas(&con, Some(&tmp), Some("")).unwrap();
         assert_eq!(pastas(&con), Pastas { boletos: tmp.clone(), notas: "".into(), conflito: None });
         assert_eq!(config::obter(&con, "autoemail_pasta_boletos"), tmp);
+        assert_eq!(config::obter(&con, "boletos_pasta_pdfs"), tmp, "o programa antigo segue a mesma pasta");
+        assert_eq!(escolher(&con), 0);
         salvar_pastas(&con, Some(""), None).unwrap();
         assert_eq!(pastas(&con).boletos, "");
     }

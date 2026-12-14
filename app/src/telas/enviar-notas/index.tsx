@@ -240,7 +240,7 @@ export default function Tela({ filtro, pedido, ativo, abrir, atualizarInicio }: 
               )}
               {painel.modo === "envio" && (
                 <PainelEnvio key={painel.n} id={painel.id} rascunho={painel.rascunho} conta={conta} ativo={ativo && aba === "contatos" && !configurar}
-                  aoConfigurar={() => setConfigurar(true)} aoEditar={() => mostrar(painel.id)} aoSujo={aoSujo}
+                  aoConfigurar={() => setConfigurar(true)} aoEscolherPasta={() => abrir("ajustes", "enviar-notas")} aoEditar={() => mostrar(painel.id)} aoSujo={aoSujo}
                   aoVoltar={() => guardar(() => setPainel({ modo: "detalhe", id: painel.id }))}
                   aoEnviado={(frase) => {
                     setPainel({ modo: "detalhe", id: painel.id });

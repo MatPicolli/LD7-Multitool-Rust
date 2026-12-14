@@ -48,7 +48,8 @@ export default function AjustesModulo({ atualizarInicio }: PropsAjustes) {
     setErroPastas(null);
     try {
       const mudouNotas = notas !== pastas?.notas;
-      await boletos("salvar_pastas", { boletos: boletosNova, notas });
+      // Só grava a dos boletos se mudou: com duas pastas antigas e nenhuma escolhida, salvar as notas não escolhe por ninguém.
+      await boletos("salvar_pastas", { boletos: boletosNova !== pastas?.boletos ? boletosNova : null, notas });
       await carregar();
       atualizarInicio();
       avisar("Pastas salvas.");
@@ -97,7 +98,7 @@ export default function AjustesModulo({ atualizarInicio }: PropsAjustes) {
             <Button variant="soft" size="sm" title={pastas.conflito[1]} onClick={() => salvarPastas(pastas.conflito![1])}>Usar a do Enviar notas: {pastas.conflito[1]}</Button>
           </div>
         )}
-        <CampoPasta rotulo="Pasta dos boletos" valor={boletosPasta} aoMudar={setBoletosPasta} dica="De onde vêm os PDFs para importar." />
+        <CampoPasta rotulo="Pasta dos boletos" valor={boletosPasta} aoMudar={setBoletosPasta} dica="De onde vêm os PDFs para importar. O programa antigo também passa a usar esta pasta." />
         <CampoPasta rotulo="Pasta das notas fiscais" valor={notas} aoMudar={setNotas} dica="Usada para ligar cada boleto à sua nota. É a mesma do Enviar notas." />
         {erroPastas !== null && <MensagemErro erro={erroPastas} />}
         <div className="painel-acoes">
