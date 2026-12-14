@@ -218,7 +218,8 @@ export function Visualizador({ fotos, indice, pagina, proximaPagina, aoTrocar, a
           <span>Datas na foto:</span>
           {unicas.map((d) => (
             <Button key={d.iso} variant="soft" size="sm" onClick={() => aoEscolherData(d.iso)}
-              aria-label={`Usar ${isoParaBr(d.iso)}${d.emissao ? ", data de emissão," : ""} como data da nota`}>
+              // O nome falado começa pelo texto visível (WCAG 2.5.3), para comando de voz achar o botão.
+              aria-label={`${isoParaBr(d.iso)}${d.emissao ? " (emissão)" : ""}: usar como data da nota`}>
               {isoParaBr(d.iso)}{d.emissao ? " (emissão)" : ""}
             </Button>
           ))}
