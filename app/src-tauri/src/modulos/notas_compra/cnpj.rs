@@ -100,7 +100,14 @@ pub fn ler(linhas: &[Vec<Palavra>]) -> NotaLida {
         .map(|linha| {
             let mut v = vec![String::new()];
             for p in linha {
+                // Nas digitalizações o OCR troca 5 por S e 8 por B dentro dos grupos da chave; só em palavras
+                // que já são quase só números (o DV e o CNPJ na página conferem o resultado).
                 let t = numeros(&p.texto);
+                let t = if t.chars().filter(char::is_ascii_digit).count() >= 2 {
+                    t.chars().map(|c| match c { 'S' | 's' => '5', 'B' => '8', 'Z' => '2', c => c }).collect()
+                } else {
+                    t
+                };
                 if t.chars().any(|c| c.is_ascii_digit()) && t.chars().all(|c| c.is_ascii_digit() || SEPARADORES.contains(c)) {
                     v.last_mut().unwrap().extend(t.chars().filter(char::is_ascii_digit));
                 } else if !v.last().unwrap().is_empty() {
@@ -120,6 +127,18 @@ pub fn ler(linhas: &[Vec<Palavra>]) -> NotaLida {
         // isso, num quadro de produtos cheio de números, uma "chave" corrigida pode sair do nada). Erro no
         // número ou no código fica ambíguo e cai fora (não inventa chave).
         let mut corrigidas: Vec<Chave> = Vec::new();
+        // Um dígito que o OCR engoliu: 43 dígitos e o que falta em cada posição, com a mesma conferência.
+        let curtas = trechos.iter().flat_map(|s| (0..=s.len().saturating_sub(43)).filter_map(move |i| s.get(i..i + 43)));
+        for j in curtas.filter(|j| j.len() == 43) {
+            for i in 0..=43 {
+                for d in '0'..='9' {
+                    let k = format!("{}{d}{}", &j[..i], &j[i..]);
+                    if let Some(c) = ler_chave(&k).filter(|c| !corrigidas.contains(c)) {
+                        corrigidas.push(c);
+                    }
+                }
+            }
+        }
         for j in janelas() {
             for i in 0..44 {
                 for d in (b'0'..=b'9').filter(|&d| d != j.as_bytes()[i]) {
@@ -287,6 +306,20 @@ mod testes {
         assert_eq!(ler(&[linha(0.0, &[ambigua])]).chave, None);
         let n = ler(&[linha(0.0, &["CNPJ", "11.222.333/0001-81"]), linha(9.0, &[ambigua])]);
         assert_eq!((n.chave.map(|c| c.emitente), n.cnpjs.len()), (Some(EMITENTE.into()), 0));
+    }
+
+    #[test]
+    fn digitalizacao_com_letra_e_digito_perdido() {
+        // Como nas fotos reais: 5 lido como S dentro de um grupo da chave.
+        let n = ler(&[linha(0.0, &["3525", "1111", "2223", "33OO", "0181", "SS00", "1000", "0043", "2118", "7654", "3213"])]);
+        assert_eq!(n.chave.map(|c| c.numero), Some(4321));
+        // Um dígito engolido (43 dígitos): recupera só com o CNPJ escrito na página.
+        let curta = format!("{}{}", &CHAVE[..20], &CHAVE[21..]);
+        assert_eq!(ler(&[linha(0.0, &[&curta])]).chave, None);
+        let n = ler(&[linha(0.0, &["CNPJ", "11.222.333/0001-81"]), linha(9.0, &[&curta])]);
+        assert_eq!(n.chave.map(|c| c.chave), Some(CHAVE.into()));
+        // S solto numa palavra que não é número continua letra.
+        assert_eq!(ler(&[linha(0.0, &["DAS", "S"])]), NotaLida::default());
     }
 
     #[test]

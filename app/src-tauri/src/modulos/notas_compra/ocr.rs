@@ -136,7 +136,37 @@ fn reconhecer(caminho: &Path) -> Result<Lido, String> {
     });
     let motor = motor.map_err(|e| format!("OCR do Windows indisponível: {e}"))?;
     let img = imagem::decodificar(&imagem::ler(caminho)?, OcrEngine::MaxImageDimension().map_err(w)?).map_err(|e| e.to_string())?;
+    let maximo = OcrEngine::MaxImageDimension().map_err(w)?;
     let cinza = img.to_luma8();
+    let (largura, altura) = cinza.dimensions();
+    let linhas = palavras(&motor, &cinza)?;
+    let mut nota = cnpj::ler(&linhas);
+    if nota.chave.is_none() {
+        // Nas fotos reais a chave falha por dois motivos: dígitos pequenos demais (digitalização em pé)
+        // e DANFE em paisagem (foto de lado). Tenta o topo ampliado e a foto girada; só para a chave e os
+        // CNPJs: as caixas das datas seguem a foto como ela aparece na tela.
+        use image::imageops::{self, FilterType};
+        let topo = imageops::crop_imm(&cinza, 0, 0, largura, altura * 2 / 5).to_image();
+        let fator = (maximo as f32 / largura.max(1) as f32).min(2.0);
+        let topo = imageops::resize(&topo, (topo.width() as f32 * fator) as u32, (topo.height() as f32 * fator) as u32, FilterType::CatmullRom);
+        let tentativas: [&dyn Fn() -> image::GrayImage; 3] = [&|| topo.clone(), &|| imageops::rotate90(&cinza), &|| imageops::rotate270(&cinza)];
+        for tentar in tentativas {
+            let outra = cnpj::ler(&palavras(&motor, &tentar())?);
+            if outra.chave.is_some() || (nota.cnpjs.is_empty() && !outra.cnpjs.is_empty()) {
+                let achou = outra.chave.is_some();
+                nota = outra;
+                if achou {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(Lido { datas: achar(&linhas, largura as f32, altura as f32), nota })
+}
+
+/// Palavras reconhecidas pelo OCR do Windows, por linha, com a posição em pixels da imagem dada.
+fn palavras(motor: &OcrEngine, cinza: &image::GrayImage) -> Result<Vec<Vec<Palavra>>, String> {
+    let w = |e: windows::core::Error| e.to_string();
     let (largura, altura) = cinza.dimensions();
     let escritor = DataWriter::new().map_err(w)?;
     escritor.WriteBytes(cinza.as_raw()).map_err(w)?;
@@ -151,7 +181,7 @@ fn reconhecer(caminho: &Path) -> Result<Lido, String> {
         }
         linhas.push(palavras);
     }
-    Ok(Lido { datas: achar(&linhas, largura as f32, altura as f32), nota: cnpj::ler(&linhas) })
+    Ok(linhas)
 }
 
 type Feitas = HashMap<(PathBuf, SystemTime), Lido>;
@@ -265,5 +295,39 @@ mod testes {
         let c = n.chave.expect("chave de acesso válida");
         assert_eq!(c.emitente, std::env::var("LD7_TESTE_EMITENTE").expect("informe LD7_TESTE_EMITENTE"));
         assert_eq!(c.numero.to_string(), std::env::var("LD7_TESTE_NUMERO").expect("informe LD7_TESTE_NUMERO"));
+    }
+
+    /// Mede a leitura numa pasta de fotos reais e grava um relatório (uma linha por foto) fora do repositório:
+    /// `LD7_TESTE_PASTA_NOTAS=<pasta> LD7_TESTE_SAIDA=<arquivo.tsv> cargo test --release -- --ignored pasta_de_fotos --nocapture`.
+    #[test]
+    #[ignore]
+    fn pasta_de_fotos() {
+        use std::io::Write;
+        let pasta = std::env::var("LD7_TESTE_PASTA_NOTAS").expect("informe LD7_TESTE_PASTA_NOTAS");
+        let mut saida = std::fs::File::create(std::env::var("LD7_TESTE_SAIDA").expect("informe LD7_TESTE_SAIDA")).unwrap();
+        writeln!(saida, "foto\tms\tchave\temitente\tnumero\tcnpjs\tdatas\temissao\terro").unwrap();
+        let mut fotos: Vec<_> = std::fs::read_dir(&pasta).unwrap().flatten().map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("jpg") || x.eq_ignore_ascii_case("jpeg"))).collect();
+        fotos.sort();
+        let (mut com_chave, mut com_emissao) = (0, 0);
+        for f in &fotos {
+            let inicio = std::time::Instant::now();
+            let r = reconhecer(f);
+            let ms = inicio.elapsed().as_millis();
+            let nome = f.file_name().unwrap().to_string_lossy();
+            match r {
+                Ok(l) => {
+                    let c = l.nota.chave.as_ref();
+                    com_chave += c.is_some() as usize;
+                    let emissao = l.datas.iter().find(|d| d.emissao).map(|d| d.iso.clone()).unwrap_or_default();
+                    com_emissao += !emissao.is_empty() as usize;
+                    writeln!(saida, "{nome}\t{ms}\t{}\t{}\t{}\t{}\t{}\t{emissao}\t", c.is_some() as u8,
+                        c.map(|c| c.emitente.as_str()).unwrap_or(""), c.map(|c| c.numero.to_string()).unwrap_or_default(),
+                        l.nota.cnpjs.join(","), l.datas.len()).unwrap();
+                }
+                Err(e) => writeln!(saida, "{nome}\t{ms}\t0\t\t\t\t0\t\t{e}").unwrap(),
+            }
+        }
+        println!("{} fotos · chave em {com_chave} · data de emissão em {com_emissao}", fotos.len());
     }
 }
