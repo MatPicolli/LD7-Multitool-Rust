@@ -2,7 +2,11 @@
 //! O programa antigo (C#) continua usando o mesmo arquivo durante a transição: toda mudança
 //! de esquema aqui é ADITIVA e idempotente (nada de DROP, RENAME ou mudar formato de coluna).
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 use rusqlite::Connection;
 use serde::Serialize;
@@ -39,14 +43,24 @@ pub fn caminho_dados() -> String {
 /// Abre para leitura e escrita, com chaves estrangeiras ligadas (as cascatas da Lixeira e do
 /// programa antigo dependem disso) e espera de até 5 s se o programa antigo estiver gravando.
 pub fn abrir() -> Result<Connection, String> {
-    let caminho = caminho_banco();
-    let con = Connection::open(&caminho).map_err(|e| falha_abrir(&caminho, &e.to_string()))?;
-    ligar(&con).map_err(|e| falha_abrir(&caminho, &e))?;
+    abrir_arquivo(&caminho_banco())
+}
+
+fn abrir_arquivo(caminho: &Path) -> Result<Connection, String> {
+    let con = Connection::open(caminho).map_err(|e| falha_abrir(caminho, &e.to_string()))?;
+    ligar(&con).map_err(|e| falha_abrir(caminho, &e))?;
     Ok(con)
 }
 
+/// Só depois de `abrir_programa` terminar: antes disso, abrir o banco criaria um `dados.db`
+/// vazio e a pergunta sobre os dados anteriores (spec 3.3) não apareceria mais.
+static ABERTO: AtomicBool = AtomicBool::new(false);
+
 /// Roda `f` fora da thread da tela, com o banco aberto. Use em todo comando que lê ou grava.
 pub async fn no_banco<T: Send + 'static>(f: impl FnOnce(&Connection) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    if !ABERTO.load(Ordering::Relaxed) {
+        return Err("O programa ainda não terminou de abrir. Tente de novo em instantes.".into());
+    }
     tauri::async_runtime::spawn_blocking(move || f(&abrir()?))
         .await
         .map_err(|e| format!("A operação parou no meio: {e}"))?
@@ -70,33 +84,71 @@ fn caminho_antigo() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("LD7Multitool").join("dados.db"))
 }
 
-#[derive(Serialize)]
-pub struct Abertura {
-    pub caminho: String,
+#[derive(Serialize, Debug)]
+pub struct DadosAnteriores {
+    /// Pasta onde o programa procura o `dados.db` (para a pessoa ver se pôs o programa no lugar certo).
+    pub pasta: String,
+    pub arquivo: String,
+    /// "02/03/2026"
+    pub alterado_em: String,
 }
 
-/// Chamado pela tela uma vez ao abrir (e em 'Tentar de novo'). Idempotente.
+#[derive(Serialize, Debug)]
+pub struct Abertura {
+    pub caminho: String,
+    /// Sem `dados.db` e com o de %AppData%: nada foi criado nem copiado; a tela pergunta (spec 3.3, passo 1).
+    pub perguntar: Option<DadosAnteriores>,
+}
+
+/// Chamado pela tela uma vez ao abrir (e em 'Tentar de novo'), sem `trazer`; depois da pergunta,
+/// com `trazer` = 'Usar dados anteriores' (true) ou 'Começar do zero' (false). Idempotente.
 #[tauri::command]
-pub async fn abrir_programa() -> Result<Abertura, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let caminho = caminho_banco();
-        // Como o antigo: sem banco ao lado do programa e com um em %AppData%, copia (o original fica lá).
-        let antigo = caminho_antigo().filter(|a| !caminho.exists() && a.exists());
-        if let Some(a) = &antigo {
-            std::fs::copy(a, &caminho).map_err(|e| falha_abrir(&caminho, &e.to_string()))?;
-        }
-        let mut con = abrir()?;
-        preparar(&mut con).map_err(|e| falha_abrir(&caminho, &e))?;
-        if antigo.is_some() {
-            config::definir(&con, "ld7_dados_trazidos_em", &crate::comum::datas::iso(crate::comum::datas::hoje()))?;
-        }
-        Ok(Abertura { caminho: caminho.display().to_string() })
+pub async fn abrir_programa(trazer: Option<bool>) -> Result<Abertura, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let r = abrir_em(&caminho_banco(), caminho_antigo(), trazer, chrono::Local::now().naive_local())?;
+        ABERTO.store(r.perguntar.is_none(), Ordering::Relaxed);
+        Ok(r)
     })
     .await
     .map_err(|e| format!("A abertura parou no meio: {e}"))?
 }
 
-/// Esquema, colunas novas, migrações dos módulos e expurgo da Lixeira — tudo em transação.
+fn abrir_em(caminho: &Path, antigo: Option<PathBuf>, trazer: Option<bool>, agora: chrono::NaiveDateTime) -> Result<Abertura, String> {
+    let antigo = antigo.filter(|a| !caminho.exists() && a.exists());
+    let resposta = |perguntar| Ok(Abertura { caminho: caminho.display().to_string(), perguntar });
+    let trazido = match (&antigo, trazer) {
+        (Some(a), None) => {
+            let alterado = std::fs::metadata(a).and_then(|m| m.modified()).map(chrono::DateTime::<chrono::Local>::from);
+            return resposta(Some(DadosAnteriores {
+                pasta: caminho.parent().map(|p| p.display().to_string()).unwrap_or_default(),
+                arquivo: a.display().to_string(),
+                alterado_em: alterado.map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default(),
+            }));
+        }
+        // Como o antigo: copia e o original fica lá. Grava com outro nome e renomeia, para uma
+        // cópia pela metade nunca virar o banco.
+        (Some(a), Some(true)) => {
+            let parcial = caminho.with_extension("parcial");
+            std::fs::copy(a, &parcial)
+                .and_then(|_| std::fs::rename(&parcial, caminho))
+                .map_err(|e| falha_abrir(caminho, &e.to_string()))?;
+            true
+        }
+        _ => false,
+    };
+    let mut con = abrir_arquivo(caminho)?;
+    preparar(&mut con).map_err(|e| falha_abrir(caminho, &e))?;
+    if trazido {
+        config::definir(&con, "ld7_dados_trazidos_em", &crate::comum::datas::iso(agora.date()))?;
+    }
+    if let Err(e) = lixeira::expurgar_com_copia(&mut con, agora, &caminho.with_file_name("copias")) {
+        crate::comum::erro::registrar(&format!("A Lixeira não foi limpa nesta abertura; nada foi apagado.\n{e}"));
+    }
+    resposta(None)
+}
+
+/// Esquema, colunas novas e migrações dos módulos — tudo em transação. A limpeza da Lixeira
+/// vem depois, em `abrir_em`, porque precisa da cópia do banco (VACUUM não roda em transação).
 pub fn preparar(con: &mut Connection) -> Result<(), String> {
     let tx = con.transaction().map_err(|e| e.to_string())?;
     tx.execute_batch(ESQUEMA).map_err(|e| e.to_string())?;
@@ -115,7 +167,6 @@ pub fn preparar(con: &mut Connection) -> Result<(), String> {
     modulos::despesas::migrar(&tx)?;
     modulos::notas_compra::migrar(&tx)?;
     modulos::comissoes::migrar(&tx)?;
-    lixeira::expurgar(&tx, chrono::Local::now().naive_local())?;
     tx.commit().map_err(|e| e.to_string())
 }
 
@@ -344,6 +395,59 @@ mod testes {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
             .collect::<Result<_, _>>().unwrap();
         assert_eq!(tipos, vec![("123.456.789-09".into(), "".into(), 0), ("".into(), "12345678000190".into(), 1)]);
+    }
+
+    #[test]
+    fn dados_anteriores_so_com_a_escolha_da_pessoa() {
+        let pasta = std::env::temp_dir().join(format!("ld7-abertura-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        std::fs::create_dir_all(pasta.join("appdata")).unwrap();
+        let banco = pasta.join("programa").join("dados.db");
+        std::fs::create_dir_all(banco.parent().unwrap()).unwrap();
+        let antigo = pasta.join("appdata").join("dados.db");
+        let agora = chrono::Local::now().naive_local();
+        let trazidos = |c: &Connection| config::obter(c, "ld7_dados_trazidos_em");
+
+        // Sem nenhum dos dois: cria o banco vazio sem perguntar.
+        let r = abrir_em(&banco, Some(antigo.clone()), None, agora).unwrap();
+        assert!(r.perguntar.is_none() && banco.exists());
+        std::fs::remove_file(&banco).unwrap();
+
+        {
+            let mut con = Connection::open(&antigo).unwrap();
+            preparar(&mut con).unwrap();
+            con.execute("INSERT INTO despesas (nome) VALUES ('Luz')", []).unwrap();
+        }
+        // Só o antigo: pergunta e não cria nada.
+        let r = abrir_em(&banco, Some(antigo.clone()), None, agora).unwrap();
+        let p = r.perguntar.expect("deveria perguntar");
+        assert_eq!((p.pasta, p.alterado_em.len()), (banco.parent().unwrap().display().to_string(), 10));
+        assert!(!banco.exists());
+
+        // 'Começar do zero': banco vazio, o antigo fica como está.
+        abrir_em(&banco, Some(antigo.clone()), Some(false), agora).unwrap();
+        let con = Connection::open(&banco).unwrap();
+        assert_eq!(con.query_row("SELECT COUNT(*) FROM despesas", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        assert_eq!(trazidos(&con), "");
+        drop(con);
+
+        // Com os dois: usa o banco da pasta, sem perguntar e sem copiar.
+        let r = abrir_em(&banco, Some(antigo.clone()), None, agora).unwrap();
+        assert!(r.perguntar.is_none());
+        std::fs::remove_file(&banco).unwrap();
+
+        // 'Usar dados anteriores': copia, marca o aviso 'Dados trazidos' e o original continua lá.
+        abrir_em(&banco, Some(antigo.clone()), Some(true), agora).unwrap();
+        let con = Connection::open(&banco).unwrap();
+        assert_eq!(con.query_row("SELECT COUNT(*) FROM despesas", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        assert_eq!(trazidos(&con), crate::comum::datas::iso(agora.date()));
+        drop(con);
+        assert!(antigo.exists());
+
+        // Sem %AppData% (variável ausente): abre direto.
+        std::fs::remove_file(&banco).unwrap();
+        assert!(abrir_em(&banco, None, None, agora).unwrap().perguntar.is_none());
+        let _ = std::fs::remove_dir_all(&pasta);
     }
 
     /// Roda a preparação numa CÓPIA de um banco real e roda de novo (idempotência):

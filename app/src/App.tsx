@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Button, Icon } from "./relevo";
 import { AJUSTES, GRUPOS, INICIO, TODOS, porId, type Modulo, type ModuloComDados, type ModuloId } from "./modulos";
-import { AvisosProvider, ErrorBoundary, MensagemErro, abrirArquivo, abrirPrograma, caminhoDados, pendenciasInicio, plural, registrarErro, useAvisos, type Inicio as DadosInicio } from "./comum";
+import { AvisosProvider, ErrorBoundary, MensagemErro, abrirArquivo, caminhoDados, pendenciasInicio, plural, registrarErro, useAvisos, type Inicio as DadosInicio } from "./comum";
 import BarraTitulo from "./BarraTitulo";
+import PrimeiraExecucao, { type DadosAnteriores } from "./PrimeiraExecucao";
 import Inicio from "./telas/Inicio";
 import Ajustes from "./telas/Ajustes";
 import { TELAS } from "./telas";
@@ -12,7 +14,7 @@ import "./App.css";
 
 export type EstadoInicio = { tipo: "verificando" } | { tipo: "pronto"; dados: DadosInicio } | { tipo: "erro"; erro: unknown };
 
-type Abertura = { tipo: "abrindo" } | { tipo: "pronto" } | { tipo: "erro"; erro: unknown; pasta: string };
+type Abertura = { tipo: "abrindo" } | { tipo: "pronto" } | { tipo: "perguntar"; dados: DadosAnteriores } | { tipo: "erro"; erro: unknown; pasta: string };
 
 export default function App() {
   return (
@@ -27,18 +29,22 @@ export default function App() {
   );
 }
 
-/** Prepara o banco (cópia da versão anterior, esquema, Lixeira) antes de mostrar qualquer tela. */
+/**
+ * Prepara o banco (esquema, Lixeira) antes de mostrar qualquer tela. Sem dados.db e com o da versão anterior,
+ * pergunta antes (spec 3.3): o casco, e com ele todo comando que usa o banco, só monta depois da escolha.
+ */
 function Programa() {
   const [abertura, setAbertura] = useState<Abertura>({ tipo: "abrindo" });
-  const tentar = useCallback(() => {
+  const tentar = useCallback((trazer?: boolean) => {
     setAbertura({ tipo: "abrindo" });
-    abrirPrograma()
-      .then(() => setAbertura({ tipo: "pronto" }))
+    invoke<{ caminho: string; perguntar: DadosAnteriores | null }>("abrir_programa", { trazer: trazer ?? null })
+      .then((r) => setAbertura(r.perguntar ? { tipo: "perguntar", dados: r.perguntar } : { tipo: "pronto" }))
       .catch(async (erro) => setAbertura({ tipo: "erro", erro, pasta: await caminhoDados().catch(() => "") }));
   }, []);
-  useEffect(tentar, [tentar]);
+  useEffect(() => tentar(), [tentar]);
 
   if (abertura.tipo === "abrindo") return <p className="ink-muted abrindo" aria-live="polite">Abrindo…</p>;
+  if (abertura.tipo === "perguntar") return <PrimeiraExecucao dados={abertura.dados} escolher={tentar} />;
   if (abertura.tipo === "erro")
     return (
       <div className="abrindo">
@@ -47,7 +53,7 @@ function Programa() {
           preservado="Nenhum dado foi alterado."
           acoes={
             <>
-              <Button variant="soft" size="sm" onClick={tentar}>Tentar de novo</Button>
+              <Button variant="soft" size="sm" onClick={() => tentar()}>Tentar de novo</Button>
               {abertura.pasta && <Button variant="soft" size="sm" onClick={() => abrirArquivo(abertura.pasta.replace(/[\\/][^\\/]*$/, ""))}>Abrir pasta</Button>}
             </>
           }

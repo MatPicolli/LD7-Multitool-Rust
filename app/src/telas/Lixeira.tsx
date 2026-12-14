@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { Button } from "../relevo";
 import { porId } from "../modulos";
 import {
@@ -76,7 +77,11 @@ export default function Lixeira({ atualizarInicio }: { atualizarInicio: () => vo
 
   return (
     <div>
-      <p className="ink-muted lixeira-explica">O que você exclui fica aqui por 30 dias e depois é apagado de vez. PDFs e fotos nunca são apagados.</p>
+      <p className="ink-muted">O que você exclui fica aqui por 30 dias e depois é apagado de vez. PDFs e fotos nunca são apagados.</p>
+      <p className="ink-muted lixeira-explica">
+        Antes dessa limpeza, o programa guarda uma cópia dos dados.{" "}
+        <Button variant="soft" size="sm" onClick={() => invoke("lixeira_abrir_copias").catch(avisarErro)}>Abrir pasta das cópias</Button>
+      </p>
       <BarraAcoes
         acoes={[{ rotulo: "Restaurar", aoClicar: restaurar, indisponivel: nada }, { rotulo: "Excluir agora", aoClicar: () => setConfirmar("excluir"), indisponivel: nada, perigo: true }]}
         mais={itens.length ? [{ rotulo: "Esvaziar a Lixeira", aoClicar: () => setConfirmar("esvaziar"), perigo: true }] : []}
